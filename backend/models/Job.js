@@ -30,6 +30,9 @@ const jobSchema = new mongoose.Schema({
     deliverabilityScore: { type: Number, default: 65 },
     status: { type: String, default: 'pending' },
     reason: String,
+      source: String,
+      checkedAt: Date,
+      mailboxConfirmed: Boolean,
     sentAt: { type: Date }
   }],
   hrName: { type: String, default: '' },

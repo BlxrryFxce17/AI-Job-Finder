@@ -13,6 +13,8 @@ router.use(requireAuth);
 router.post('/prepare', async (req, res) => {
   const job = await Job.findOne({ ...jobFilter(req.user.id, req.body.jobId), isDeleted: { $ne: true } }).lean();
   if (!job) return res.status(404).json({ error: 'Application not found' });
+  const identityIssue = require('../utils/employerIdentity').employerIdentityIssue(job.company);
+  if (identityIssue) return res.status(422).json({ error: identityIssue, code: 'EMPLOYER_UNRESOLVED' });
   const [profile, rules] = await Promise.all([Profile.findOne({ userId: req.user.id }).select('-resumePdf').lean(), Blocklist.find({ userId: req.user.id }).lean()]);
   const relevance = scoreJob(job, profile || {});
   if (req.body.recipients !== undefined && !Array.isArray(req.body.recipients)) return res.status(400).json({ error: 'Recipients must be a list' });
@@ -29,6 +31,7 @@ router.post('/prepare', async (req, res) => {
   const previous = job.recipientResults || [];
   const completed = result.allowed.filter(r => previous.some(p => p.email === r.email && ['sent', 'unknown'].includes(p.status)));
   result.allowed = result.allowed.filter(r => !completed.includes(r));
+  result.allowed.sort((a, b) => Number(!!b.mailboxConfirmed) - Number(!!a.mailboxConfirmed) || (b.deliverabilityScore || 0) - (a.deliverabilityScore || 0));
   res.json({ ...result, completed, relevance, emailLookupState: job.hrEmailLookup?.state });
 });
 router.get('/domains', async (req, res) => {

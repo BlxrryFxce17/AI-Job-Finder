@@ -766,7 +766,7 @@ export default function MobileApp(props) {
               <span style={{ color: '#00ff00', fontWeight: 'bold' }}>root@kali:~#</span>
               <span style={{ fontSize: '12px', color: '#fff' }}>batch-apply.sh ({batchState.currentIndex}/{batchState.total})</span>
             </div>
-            <button onClick={props.cancelBatch} style={{ background: 'transparent', border: 'none', color: 'var(--error)', cursor: 'pointer', padding: '0 4px', fontSize: '14px', fontWeight: 'bold' }} title="Cancel Batch">
+            <button onClick={props.cancelBatch} style={{ background: 'transparent', border: 'none', color: 'var(--error)', cursor: 'pointer', padding: '0 4px', fontSize: '14px', fontWeight: 'bold' }} title={batchState.completed ? "Close results" : "Cancel batch"}>
               ✕
             </button>
           </div>

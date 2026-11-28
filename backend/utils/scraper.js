@@ -375,6 +375,7 @@ const KNOWN_INVALID_COMPANIES = new Set([
 ]);
 
 function isInvalidCompany(comp) {
+  if (require('./employerIdentity').employerIdentityIssue(comp)) return true;
   if (!comp || typeof comp !== 'string') return true;
   const lower = comp.toLowerCase().trim();
   if (lower.length < 2 || lower.length > 50) return true;

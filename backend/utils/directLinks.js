@@ -17,7 +17,10 @@ function directUrl(value) {
   return '';
 }
 function directText(value) {
-  return String(value || '').replace(/https?:\/\/[^\s<>"')\]]+/g, url => directUrl(url));
+  return String(value || '')
+    .replace(/\[You can view my (?:CV|resume) here\.?\]\([^)]*\)\.?/gi, '')
+    .replace(/You can view my (?:CV|resume) here\.?/gi, '')
+    .replace(/https?:\/\/[^\s<>"')\]]+/g, url => directUrl(url));
 }
 function directHtml(value) {
   const $ = require('cheerio').load(String(value || ''), null, false);
@@ -26,6 +29,7 @@ function directHtml(value) {
     catch { /* Keep unrelated inline images. */ }
   });
   $('a[href]').each((_, element) => {
+    if (/^You can view my (?:CV|resume) here\.?$/i.test($(element).text().trim())) { $(element).remove(); return; }
     const url = directUrl($(element).attr('href'));
     if (url) $(element).attr('href', url); else $(element).removeAttr('href');
   });

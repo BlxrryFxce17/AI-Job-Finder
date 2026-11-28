@@ -12,18 +12,18 @@ async function docx() {
   zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Example resume</w:t></w:r></w:p></w:body></w:document>');
   return zip.generateAsync({ type: 'nodebuffer' });
 }
-test('legacy .docx.pdf attachments retain Word bytes with the correct name and MIME type in email', async () => {
+test('legacy .docx.pdf attachments become real PDFs in email', async () => {
   const content = await docx();
+  const pdf = await require('../utils/resumeTailoring').pdf({ name: 'Example Candidate', contact: '', role: 'Engineer', lines: [{ section: 'Skills', text: 'SQL' }] });
   const mail = { from: 'sender@example.invalid', to: 'recipient@example.invalid', subject: 'Application',
     text: 'My resume is attached.', attachments: [{ filename: 'Candidate.docx.pdf', content, contentType: 'application/pdf' }] };
-  await normalizeResumeAttachments(mail);
-  assert.equal(mail.attachments[0].filename, 'Candidate.docx');
-  assert.equal(mail.attachments[0].contentType, require('../utils/docxResume').MIME);
+  await normalizeResumeAttachments(mail, { render: async () => pdf });
+  assert.equal(mail.attachments[0].filename, 'Candidate.pdf');
+  assert.equal(mail.attachments[0].contentType, 'application/pdf');
   const raw = await new MailComposer(mail).compile().build();
   const received = await simpleParser(raw);
-  assert.equal(received.attachments[0].filename, 'Candidate.docx');
-  assert.deepEqual(received.attachments[0].content, content);
-  const pdf = await require('../utils/resumeTailoring').pdf({ name: 'Example Candidate', contact: '', role: 'Engineer', lines: [{ section: 'Skills', text: 'SQL' }] });
+  assert.equal(received.attachments[0].filename, 'Candidate.pdf');
+  assert.deepEqual(received.attachments[0].content, pdf);
   const actualPdf = await resumeAttachment(pdf, 'Candidate.docx.pdf');
   assert.equal(actualPdf.filename, 'Candidate.pdf');
   assert.equal(actualPdf.contentType, 'application/pdf');
@@ -46,6 +46,8 @@ test('old signed and unsigned click links become direct links and open pixels ar
   removeEmailTracking(mail);
   assert.equal(mail.text, target);
   assert.equal(directUrl('https://app.example.invalid/api/track-click/job?url=javascript%3Aalert(1)'), '');
+  assert.equal(directText('Hello. You can view my CV here.'), 'Hello. ');
+  assert.equal(directHtml('<a href="https://app.invalid/resume">You can view my CV here.</a>'), '');
 });
 test('email signatures and markdown links keep the original direct GitHub profile target', () => {
   const email = require('../utils/email');

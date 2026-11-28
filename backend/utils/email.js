@@ -1043,7 +1043,7 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
   const seenEmails = new Set();
   const rejectedReasons = new Set();
 
-  function addDiscoveredRecipient(email, recipientHrName, type, deliverabilityScore, reason) {
+  function addDiscoveredRecipient(email, recipientHrName, type, deliverabilityScore, reason, sourceName) {
     const cleanEmail = email.toLowerCase().trim();
     if (!cleanEmail || seenEmails.has(cleanEmail)) return;
     seenEmails.add(cleanEmail);
@@ -1053,6 +1053,9 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
       type: type || 'inbox',
       deliverabilityScore: deliverabilityScore || 65,
       status: 'pending',
+      source: sourceName,
+      checkedAt: new Date(),
+      mailboxConfirmed: /Confirmed deliverable by recipient mail server|Verified deliverable by Hunter API \(valid\)/i.test(reason || ''),
       reason: reason || 'Verified corporate mailbox'
     });
   }
@@ -1118,7 +1121,7 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
     const threshold = isExplicitJd ? 60 : 65;
     if (result.isValid && result.deliverabilityScore >= threshold && result.status !== 'undeliverable') {
       const recHrName = inboxType === 'recruiter' && !isGenericOrgName ? hrName : '';
-      addDiscoveredRecipient(cleanCand, recHrName, inboxType, result.deliverabilityScore, result.reason);
+      addDiscoveredRecipient(cleanCand, recHrName, inboxType, result.deliverabilityScore, result.reason, sourceName);
 
       if (!discoveredEmail) {
         discoveredEmail = cleanCand;
@@ -1299,8 +1302,9 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
   // Dynamic Learning: If emails are verified and accepted, learn primary
   if (allDiscoveredRecipients.length > 0 || discoveredEmail) {
     const primary = discoveredEmail || allDiscoveredRecipients[0]?.email;
-    if (primary) {
-      await learnFromVerifiedEmail(company, cleanDomain, primary, hrName);
+    const confirmed = allDiscoveredRecipients.find(rec => rec.mailboxConfirmed);
+    if (confirmed) {
+      await learnFromVerifiedEmail(company, cleanDomain, confirmed.email, hrName);
     }
     console.log(`[Email Discovery] ${company} (${cleanDomain}) -> Found ${allDiscoveredRecipients.length} mailboxes: ${allDiscoveredRecipients.map(r => r.email).join(', ')}`);
     return { 
@@ -1309,7 +1313,7 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
       source: source || `Discovered ${allDiscoveredRecipients.length} company inboxes`, 
       deliverabilityScore: verificationInfo?.deliverabilityScore || allDiscoveredRecipients[0]?.deliverabilityScore || 65,
       deliverabilityStatus: verificationInfo?.status || 'deliverable',
-      deliverabilityReason: verificationInfo?.reason || `Verified ${allDiscoveredRecipients.length} company inboxes`,
+      deliverabilityReason: verificationInfo?.reason || `Candidate company inboxes; check each recipient verification reason`,
       verification: verificationInfo 
     };
   }
@@ -1326,7 +1330,7 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
   };
 }
 
-function formatEmailTextToHtml(rawText, resumeLinkUrl = null) {
+function formatEmailTextToHtml(rawText) {
   if (!rawText) return '';
   
   let text = require('./directLinks').directText(String(rawText).trim());
@@ -1372,13 +1376,6 @@ function formatEmailTextToHtml(rawText, resumeLinkUrl = null) {
 
   // 7. Clean up any remaining unmatched square brackets
   text = text.replace(/\[([A-Za-z0-9\s._-]+)\]/g, '$1');
-
-  // 8. Handle CV / Resume link text
-  if (resumeLinkUrl) {
-    text = text.replace('You can view my CV here.', `<a href="${resumeLinkUrl}">You can view my CV here.</a>`);
-  } else {
-    text = text.replace('You can view my CV here.', 'I have attached my CV to this email for your reference.');
-  }
 
   // 9. Convert newlines to HTML <br/>
   let html = text.replace(/\n/g, '<br/>');

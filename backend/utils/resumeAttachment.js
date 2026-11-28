@@ -16,14 +16,19 @@ async function resumeAttachment(content, filename = 'Resume') {
   const stem = String(filename).replace(/[\\/\r\n"]/g, '_').replace(/(?:\.(?:pdf|docx))+$/gi, '').trim() || 'Resume';
   return { filename: stem.slice(0, 180) + '.' + extension, content: buffer, contentType };
 }
-async function normalizeResumeAttachments(mail) {
+async function normalizeResumeAttachments(mail, conversionOptions) {
   if (!mail.attachments) return;
   mail.attachments = await Promise.all(mail.attachments.map(async attachment => {
     if (!attachment.content || !(/\.(?:pdf|docx)$/i.test(attachment.filename || '') ||
         /application\/(?:pdf|vnd\.openxmlformats-officedocument\.wordprocessingml\.document)/i.test(attachment.contentType || ''))) return attachment;
     const bytes = typeof attachment.content === 'string'
       ? Buffer.from(attachment.content, attachment.encoding || 'utf8') : attachment.content;
-    const normalized = { ...attachment, ...await resumeAttachment(bytes, attachment.filename) };
+    let detected = await resumeAttachment(bytes, attachment.filename);
+    if (detected.contentType === word.MIME) {
+      const pdf = await require('./resumePdf').convertDocxToPdf(detected.content, conversionOptions);
+      detected = await resumeAttachment(pdf, detected.filename);
+    }
+    const normalized = { ...attachment, ...detected };
     delete normalized.encoding;
     return normalized;
   }));

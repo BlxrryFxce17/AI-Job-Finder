@@ -1,4 +1,3 @@
-const { resumeLink } = require('../utils/signedLinks');
 const express = require('express');
 const router = express.Router();
 const Job = require('../models/Job');
@@ -57,11 +56,9 @@ router.post('/send-followup', requireAuth, async (req, res) => {
       return res.status(409).json({ error: 'The recruiter has replied. Follow-up stopped.' });
     }
     if (typeof req.body.draft === 'string' && req.body.draft.trim()) followUp.draft = req.body.draft.trim();
-    const baseUrl = process.env.PUBLIC_URL;
 
-    const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
     const cleanBody = stripSignOff(cleanDraftEmailText(followUp.draft, profile, job.company, job.role), profile);
-    const formattedDraft = formatEmailTextToHtml(cleanBody, resumeLinkUrl);
+    const formattedDraft = formatEmailTextToHtml(cleanBody);
     const linksHtml = buildSignatureLinks(profile);
 
     const htmlBody = `
@@ -107,7 +104,7 @@ router.post('/send-followup', requireAuth, async (req, res) => {
       references: job.rfcMessageId || undefined,
       messageId: `<${require('crypto').randomUUID()}@${(user.email || 'aijobfinder').split('@')[1] || 'aijobfinder.local'}>`
     };
-    if (!baseUrl && profile.resumePdf) {
+    if (profile.resumePdf) {
       mailOptions.attachments.push({ filename: profile.resumeFilename || 'resume.pdf', content: profile.resumePdf });
     }
 

@@ -311,7 +311,7 @@ const DraggableTerminal = ({ batchState, cancelBatch }) => {
           <span style={{ fontSize: '13px', color: '#fff' }}>batch-apply.sh ({batchState.currentIndex}/{batchState.total})</span>
         </div>
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button onClick={cancelBatch} style={{ background: 'transparent', border: 'none', color: 'var(--error)', cursor: 'pointer', padding: '0 4px', fontSize: '14px', fontWeight: 'bold' }} title="Cancel Batch">
+          <button onClick={cancelBatch} style={{ background: 'transparent', border: 'none', color: 'var(--error)', cursor: 'pointer', padding: '0 4px', fontSize: '14px', fontWeight: 'bold' }} title={batchState.completed ? "Close results" : "Cancel batch"}>
             ✕
           </button>
           <button onClick={() => setMinimized(!minimized)} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: '0 4px', fontSize: '14px' }}>

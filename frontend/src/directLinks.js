@@ -20,5 +20,8 @@ export function directEmailUrl(value) {
   return '';
 }
 export function directEmailText(value) {
-  return String(value || '').replace(/https?:\/\/[^\s<>"')\]]+/g, url => directEmailUrl(url));
+  return String(value || '')
+    .replace(/\[You can view my (?:CV|resume) here\.?\]\([^)]*\)\.?/gi, '')
+    .replace(/You can view my (?:CV|resume) here\.?/gi, '')
+    .replace(/https?:\/\/[^\s<>"')\]]+/g, url => directEmailUrl(url));
 }

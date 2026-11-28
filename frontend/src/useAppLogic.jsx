@@ -388,6 +388,7 @@ export function useAppLogic() {
     setBatchState({ active: true, currentIndex: 0, total: batchQueueRef.current.length, currentJob: null, logs: [] });
 
     let processed = 0;
+    const summary = { accepted: 0, blocked: 0, failed: 0, sentJobs: 0, skippedJobs: 0, failedJobs: 0 };
 
     while (batchQueueRef.current.length > 0 && isBatchingRef.current) {
       const jobId = batchQueueRef.current.shift();
@@ -407,6 +408,7 @@ export function useAppLogic() {
         const response = await apiFetch(`${API_BASE}/api/jobs/${job._id || job.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pipelineStage, pipelineError }) });
         if (!response.ok) throw new Error('Could not save queue progress');
       };
+      let outcome = 'skipped';
       try {
         if (['Replied', 'Interview', 'Offer', 'Bounced'].includes(job.status) || ((job.sentAt || ['Sent', 'Opened'].includes(job.status)) && job.pipelineStage !== 'partial' && !job.sendSummary?.partial)) {
           setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] Already contacted; skipped.`] }));
@@ -415,7 +417,7 @@ export function useAppLogic() {
         const prepare = async (recipients) => {
           const response = await apiFetch(`${API_BASE}/api/outreach/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId: job._id || job.id, ...(recipients ? { recipients } : {}) }) });
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Recipient preparation failed');
+          if (!response.ok) throw Object.assign(new Error(result.error || 'Recipient preparation failed'), { code: result.code });
           return result;
         };
         const initialPlan = await prepare();
@@ -429,6 +431,7 @@ export function useAppLogic() {
           continue;
         }
         if (!initialPlan.allowed.length && (initialPlan.blocked.length || initialPlan.completed.length)) {
+          summary.blocked += initialPlan.blocked.length;
           const reason = initialPlan.blocked.map(r => `${r.email}: ${r.reason} (${r.source})`).join('; ') || 'All recipients are already sent or awaiting delivery reconciliation';
           await stage('failed', reason);
           setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] No eligible recipients: ${reason}. No AI request used.`] }));
@@ -476,11 +479,11 @@ export function useAppLogic() {
           if (discoveredEmail) {
             const recipientSummary = targetRecipients.length > 1
               ? `Found ${targetRecipients.length} company mailboxes (${targetRecipients.map(r => r.email).join(', ')})`
-              : `Verified mailbox: ${discoveredEmail} (Deliverability: ${deliverabilityScore}%)`;
+              : `Candidate mailbox: ${discoveredEmail} (Score: ${deliverabilityScore}%; mailbox existence may be unconfirmed)`;
             setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ✅ ${recipientSummary}`] }));
 
             // Update job with allRecipients in DB and UI
-            apiFetch(`${API_BASE}/api/jobs/${job.id}`, {
+            apiFetch(`${API_BASE}/api/jobs/${job._id || job.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -511,7 +514,7 @@ export function useAppLogic() {
             }
 
             // Update job list immediately in DB and UI
-            apiFetch(`${API_BASE}/api/jobs/${job.id}`, {
+            apiFetch(`${API_BASE}/api/jobs/${job._id || job.id}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -536,14 +539,19 @@ export function useAppLogic() {
           const recInfo = targetRecipients.length > 1
             ? `${targetRecipients.length} company mailboxes (${targetRecipients.map(r => r.email).join(', ')})`
             : `${discoveredEmail} (Score: ${deliverabilityScore > 0 ? deliverabilityScore + '%' : 'MX-checked'})`;
-          setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] Target recipients: ${recInfo}`] }));
+          setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] Cached candidates (not proof of mailbox existence): ${recInfo}`] }));
         }
 
         if (discoveredEmail) {
           const plan = await prepare(targetRecipients.length ? targetRecipients : [{ email: discoveredEmail }]);
           for (const blocked of plan.blocked) setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] Skipped ${blocked.email}: ${blocked.reason} (${blocked.source}, ${blocked.blockedAt ? new Date(blocked.blockedAt).toLocaleDateString() : 'date unknown'}).`] }));
           targetRecipients = plan.allowed;
-          const dispatchRecipients = [...plan.allowed, ...plan.blocked.map(r => ({ email: r.email }))];
+          const dispatchRecipients = plan.allowed;
+          summary.blocked += plan.blocked.length;
+          for (const recipient of targetRecipients) {
+            const evidence = recipient.mailboxConfirmed ? 'Mailbox confirmed' : 'Mailbox unconfirmed';
+            setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ${recipient.email}: ${evidence}; score ${recipient.deliverabilityScore || 'unknown'}${recipient.source ? '; ' + recipient.source : ''}${recipient.reason ? ' — ' + recipient.reason : ''}`] }));
+          }
           if (!targetRecipients.length) {
             await stage('failed', 'No eligible recipients after blocklist and previous-send checks');
             setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] No eligible recipients. No AI request used.`] }));
@@ -584,15 +592,20 @@ export function useAppLogic() {
                })
             });
             const sendData = await sendRes.json();
+            summary.accepted += sendData.sentCount || 0;
+            summary.blocked += sendData.blockedCount || 0;
+            summary.failed += sendData.failedCount || 0;
+            outcome = sendData.success ? 'sent' : 'failed';
             if (sendData.success) {
                await stage(sendData.partial ? 'partial' : 'sent', sendData.partial ? sendData.message : '');
                await loadJobs();
-               setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ${sendData.message}`, ...(sendData.results || []).map(result => `[${job.company}] ${result.email}: ${result.status}${result.reason ? ' — ' + result.reason : ''}`)] }));
+               setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ${sendData.message}`, ...(sendData.results || []).map(result => `[${job.company}] ${result.email}: ${result.status === 'sent' ? 'accepted by mail provider; delivery not yet confirmed' : result.status}${result.reason ? ' — ' + result.reason : ''}`)] }));
             } else {
                await stage(sendData.cancelled ? 'drafted' : 'failed', sendData.error);
-               setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ${simplifySendError(sendData.error)}`, ...(sendData.results || []).map(result => `[${job.company}] ${result.email}: ${result.status}${result.reason ? ' — ' + result.reason : ''}`)] }));
+               setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ${simplifySendError(sendData.error)}`, ...(sendData.results || []).map(result => `[${job.company}] ${result.email}: ${result.status === 'sent' ? 'accepted by mail provider; delivery not yet confirmed' : result.status}${result.reason ? ' — ' + result.reason : ''}`)] }));
             }
           } else {
+            outcome = 'failed';
             await stage('failed', genData?.error || 'Draft generation failed');
             setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ⚠️ Draft generation failed: ${genData?.error || 'Empty output from AI engine'}`] }));
           }
@@ -601,35 +614,42 @@ export function useAppLogic() {
           setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ⏩ Skipped: ${discoveryReason || 'No confirmed recipient. Use the official application link.'}`] }));
         }
       } catch (err) {
-        await stage('failed', err.message).catch(() => {});
+        outcome = err.code === 'EMPLOYER_UNRESOLVED' ? 'skipped' : 'failed';
+        await stage(err.code === 'EMPLOYER_UNRESOLVED' ? 'filtered' : 'failed', err.message).catch(() => {});
         console.error(err);
         setBatchState(prev => ({ ...prev, logs: [...prev.logs, `[${job.company}] ❌ Error: ${simplifySendError(err.message)}`] }));
       }
-      // Calculate progress based on total originally queued + newly queued
-      setBatchState(prev => {
-        setBatchProgress((processed / prev.total) * 100);
-        return prev;
-      });
+      finally {
+        if (outcome === 'sent') summary.sentJobs++;
+        else if (outcome === 'failed') summary.failedJobs++;
+        else summary.skippedJobs++;
+        setBatchState(prev => {
+          setBatchProgress((processed / prev.total) * 100);
+          return prev;
+        });
+      }
     }
 
     if (isBatchingRef.current) {
-      setBatchState(prev => ({ ...prev, logs: [...prev.logs, `All queued tasks complete! Closing in 3 seconds...`] }));
-      notify('Queue complete!');
-      setTimeout(() => {
-        isBatchingRef.current = false;
-        setBatchProgress(null);
-        setSelectedJobs([]);
-        setBatchState(prev => ({ ...prev, active: false }));
-        loadJobs();
-      }, 3000);
+      isBatchingRef.current = false;
+      setBatchProgress(null);
+      setSelectedJobs([]);
+      setBatchState(prev => ({ ...prev, completed: true, logs: [...prev.logs,
+        `Queue finished: ${processed} jobs processed; ${summary.sentJobs} contacted, ${summary.skippedJobs} skipped, ${summary.failedJobs} failed.`,
+        `${summary.accepted} emails accepted by provider, ${summary.blocked} blocked, ${summary.failed} failed or uncertain. Acceptance does not confirm delivery; bounce monitoring remains active.`,
+        'Results will stay open until you close this panel.'
+      ] }));
+      notify('Queue finished. Review the results.');
+      await loadJobs();
     }
   };
 
   const cancelBatch = () => {
+    const wasRunning = isBatchingRef.current;
     batchQueueRef.current = [];
     isBatchingRef.current = false;
-    setBatchState(prev => ({ ...prev, active: false, logs: [...prev.logs, '🛑 Batch cancelled by user.'] }));
-    notify('Batch processing cancelled', 'info');
+    setBatchState(prev => ({ ...prev, active: false, logs: prev.completed ? prev.logs : [...prev.logs, '🛑 Batch cancelled by user.'] }));
+    if (wasRunning) notify('Batch processing cancelled', 'info');
   };
 
   const handleProfileSave = async (e) => {

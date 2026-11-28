@@ -1,4 +1,3 @@
-const { resumeLink } = require('../utils/signedLinks');
 const express = require('express');
 const router = express.Router();
 const axios = require('axios');
@@ -219,6 +218,8 @@ router.post('/discover-email', requireAuth, async (req, res) => {
   if (hrName && require('../utils/recruiterDiscovery').canonicalProfile(hrLinkedInUrl)) {
     return recruiterLookup(req, res);
   }
+  const identityIssue = require('../utils/employerIdentity').employerIdentityIssue(company);
+  if (identityIssue) return res.status(422).json({ error: identityIssue, code: 'EMPLOYER_UNRESOLVED' });
 
   let effectiveHrName = hrName;
   let effectiveHrLinkedIn = hrLinkedInUrl;
@@ -400,8 +401,8 @@ ${isHrTarget ? `   - FOR HR & RECRUITER OUTREACH (FRESH OPENINGS OR REFERRALS):
 
 4. CRISP LENGTH & CLOSING:
 ${isHrTarget ? `   - End with a low-friction referral / fresh opening inquiry: "I've attached my CV for technical context. If your team has active or upcoming fresh openings matching this background, or if you could kindly refer me or point me to the hiring manager, I'd welcome a brief conversation."
-   - Followed naturally by: "You can view my CV here."` : `   - End with a low-friction wrap-up: "I've attached my CV for technical context and would love to chat if my background looks like a fit for what you're building."
-   - Followed naturally by: "You can view my CV here."`}
+   - Do not add a resume download link or a separate CV-link sentence.` : `   - End with a low-friction wrap-up: "I've attached my CV for technical context and would love to chat if my background looks like a fit for what you're building."
+   - Do not add a resume download link or a separate CV-link sentence.`}
 
 5. STRICTLY ZERO SIGN-OFF OR CLOSING VALEDICTION:
    - DO NOT include any sign-off whatsoever (NO "Best regards", "Sincerely", "Warm regards", "Cheers", "Thanks", "Respectfully", and DO NOT include your name or "[Your Name]" at the end). The backend dispatch system autonomously appends the candidate's verified signature block and portfolio links. End immediately on the last sentence of your email body.
@@ -463,13 +464,13 @@ router.post('/send-email', requireAuth, async (req, res) => {
   try {
     const job = jobId ? await Job.findOne({ ...require('../utils/jobIdentity').jobFilter(req.user.id, jobId), isDeleted: { $ne: true } }) : null;
     if (jobId && (!job || job.isDeleted)) return res.status(404).json({ error: 'Application not found or removed. Refresh your applications before retrying.' });
+    const identityIssue = job && require('../utils/employerIdentity').employerIdentityIssue(job.company);
+    if (identityIssue) return res.status(422).json({ error: identityIssue, code: 'EMPLOYER_UNRESOLVED' });
     const profile = await getProfile(req.user.id, true);
     const user = await User.findById(req.user.id);
     const relevance = require('../utils/jobRelevance').scoreJob(job || {}, profile);
     if (relevance.excluded) return res.status(422).json({ error: `Profile relevance filter: ${relevance.reason}`, relevance });
 
-    const baseUrl = process.env.PUBLIC_URL;
-    const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
 
     // Determine target recipients list
     let targetRecipients = [];
@@ -520,7 +521,7 @@ router.post('/send-email', requireAuth, async (req, res) => {
       const tailoredBodyText = tailorDraftForRecipient(body, rec, job?.company, job?.role);
 
       const cleanBodyHtml = stripSignOff(cleanDraftEmailText(tailoredBodyText, profile, job?.company, job?.role, { preserveMarkdownLinks: true }), profile);
-      const formattedDraft = formatEmailTextToHtml(cleanBodyHtml, resumeLinkUrl);
+      const formattedDraft = formatEmailTextToHtml(cleanBodyHtml);
       const linksHtml = buildSignatureLinks(profile);
 
       const htmlBody = `
@@ -582,7 +583,7 @@ router.post('/send-email', requireAuth, async (req, res) => {
       job.tracked = false;
       await job.save().catch(err => summary.persistenceWarnings.push(err.message));
     }
-    const message = `${summary.sentCount} sent, ${summary.blockedCount} blocked, ${summary.failedCount} failed or uncertain`;
+    const message = `${summary.sentCount} accepted by mail provider (delivery not yet confirmed), ${summary.blockedCount} blocked, ${summary.failedCount} failed or uncertain`;
     res.json({ ...summary, message, error: summary.success ? undefined : message, tracked: false, emailDraft: primaryDraftText, messageId: primaryInfo?.messageId, sentRecipients: sentResults });
 
   } catch (error) {
@@ -680,8 +681,8 @@ ${isHrTarget ? `   - FOR HR & RECRUITER OUTREACH (FRESH OPENINGS OR REFERRALS):
 
 4. CRISP LENGTH & CLOSING:
 ${isHrTarget ? `   - End with a low-friction referral / fresh opening inquiry: "I've attached my CV for technical context. If your team has active or upcoming fresh openings matching this background, or if you could kindly refer me or point me to the hiring manager, I'd welcome a brief conversation."
-   - Followed naturally by: "You can view my CV here."` : `   - End with a low-friction wrap-up: "I've attached my CV for technical context and would love to chat if my background looks like a fit for what you're building."
-   - Followed naturally by: "You can view my CV here."`}
+   - Do not add a resume download link or a separate CV-link sentence.` : `   - End with a low-friction wrap-up: "I've attached my CV for technical context and would love to chat if my background looks like a fit for what you're building."
+   - Do not add a resume download link or a separate CV-link sentence.`}
 
 5. STRICTLY ZERO SIGN-OFF OR CLOSING VALEDICTION:
    - DO NOT include any sign-off whatsoever (NO "Best regards", "Sincerely", "Warm regards", "Cheers", "Thanks", "Respectfully", and DO NOT include your name or "[Your Name]" at the end). The backend dispatch system autonomously appends the candidate's verified signature block and portfolio links. End immediately on the last sentence of your email body.
@@ -725,8 +726,6 @@ ${hrName ? `Hi ${hrName.split(' ')[0]},` : (isHrTarget ? `Hi ${targetCompany} Re
     if (emailStartMatch) {
       draftText = draftText.substring(emailStartMatch.index + emailStartMatch[0].length).trim();
     }
-    const baseUrl = process.env.PUBLIC_URL;
-    const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
     const jobId = Date.now().toString() + Math.random().toString().substring(2, 6);
 
     const cleanBodyPlain = stripSignOff(cleanDraftEmailText(draftText, profile, extractedCompany, extractedRole, { preserveMarkdownLinks: false }), profile);
@@ -776,7 +775,7 @@ INSTRUCTIONS FOR THE EMAIL DRAFT:
 1. DEEP JD ANALYSIS: Internally identify the top 2-3 most critical technical requirements mentioned in the Job Description. DO NOT OUTPUT THIS ANALYSIS in your response.
 2. VALUE MAPPING: Explicitly map those exact JD requirements to specific, quantifiable achievements from ${profile.name}'s resume. DO NOT OUTPUT THIS MAPPING process in your response.
 3. TONE & STRUCTURE: Keep it concise, natural, confident, and authentic. Write like a real developer reaching out directly. Do not use generic filler (e.g., "I hope this email finds you well") or robotic bullet points.
-4. THE RESUME LINK: You MUST include the exact phrase "You can view my CV here." somewhere naturally towards the end of the email. DO NOT add any URLs, colons, or markdown links after this phrase. Just the exact phrase and a period. 
+4. RESUME: The resume is attached automatically. Do not add a resume download link or a separate CV-link sentence.
 6. STRICTLY NO SIGN-OFF: Output body only, absolutely NO closing valediction (NO "Best regards", "Sincerely", "Thanks", "Warm regards"), and NO candidate name or "[Your Name]" at the bottom.
 7. ZERO PLACEHOLDERS: NEVER use bracketed placeholder tokens like [Your Name], [Your City], [Link], etc.
 8. OUTPUT STRICTLY the final email content (body only, no signature, no name). No conversational filler, no internal thoughts, no analysis, and NO MARKDOWN BLOCKS (like \`\`\`email).
@@ -793,9 +792,7 @@ ${profile.aiInstructions ? `\nEXTRA CUSTOM INSTRUCTIONS:\n${profile.aiInstructio
     const cleanBodyPlain = stripSignOff(cleanDraftEmailText(draftText.trim(), profile, company, role, { preserveMarkdownLinks: false }), profile);
     const cleanBodyHtml = stripSignOff(cleanDraftEmailText(draftText.trim(), profile, company, role, { preserveMarkdownLinks: true }), profile);
 
-    const baseUrl = process.env.PUBLIC_URL;
-    const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
-    const formattedDraft = formatEmailTextToHtml(cleanBodyHtml, resumeLinkUrl);
+    const formattedDraft = formatEmailTextToHtml(cleanBodyHtml);
 
     const testJobId = Date.now().toString();
 

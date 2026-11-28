@@ -79,7 +79,7 @@ test('pre-draft preparation scopes every lookup, filters blocked and completed r
   require('../models/User').findOne = filter => ({ select: async () => ({ _id: filter._id }) });
   require('../models/Job').findOne = filter => {
     assert.equal(filter.userId, String(owner)); assert.deepEqual(filter.isDeleted, { $ne: true });
-    return { lean: async () => ({ id: jobId, role: 'Civil Engineer', allRecipients: recipients, recipientResults: [{ email: recipients[1].email, status: 'sent' }, { email: recipients[2].email, status: 'unknown' }] }) };
+    return { lean: async () => ({ id: jobId, company: 'Direct Recruiter / Agency', role: 'Civil Engineer', allRecipients: recipients, recipientResults: [{ email: recipients[1].email, status: 'sent' }, { email: recipients[2].email, status: 'unknown' }] }) };
   };
   require('../models/Profile').findOne = filter => {
     assert.equal(filter.userId, String(owner));
