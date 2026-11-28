@@ -12,6 +12,7 @@ const Dispatch = require('../models/Dispatch');
 const DailyUsage = require('../models/DailyUsage');
 const ApiUsage = require('../models/ApiUsage');
 const CompanyDomain = require('../models/CompanyDomain');
+const ResumeVersion = require('../models/ResumeVersion');
 const router = require('../routes/controlRoutes');
 const owner = new mongoose.Types.ObjectId();
 let deleting = false;
@@ -41,7 +42,7 @@ test('account deletion is explicit, pauses before deleting, and can finish after
   let inFlight = true;
   User.updateOne = async (filter, update) => { calls.push('pause'); assert.equal(filter._id, String(owner)); assert.equal(update.$set['controls.paused'], true); deleting = true; };
   Dispatch.exists = async filter => { assert.equal(filter.userId, String(owner)); return inFlight; };
-  for (const Model of [Job, Profile, Blocklist, ApiUsage, DailyUsage, Dispatch, CompanyDomain]) Model.deleteMany = async filter => { assert.equal(filter.userId, String(owner)); calls.push('delete'); };
+  for (const Model of [Job, Profile, Blocklist, ApiUsage, DailyUsage, Dispatch, CompanyDomain, ResumeVersion]) Model.deleteMany = async filter => { assert.equal(filter.userId, String(owner)); calls.push('delete'); };
   User.deleteOne = async filter => { assert.equal(filter._id, String(owner)); calls.push('delete account'); };
   assert.equal((await invoke('/account', 'DELETE')).status, 400); assert.deepEqual(calls, []);
   assert.equal((await invoke('/account', 'DELETE', { confirmation: 'DELETE MY ACCOUNT' })).status, 409);
@@ -49,5 +50,5 @@ test('account deletion is explicit, pauses before deleting, and can finish after
   inFlight = false;
   assert.equal((await invoke('/account', 'DELETE', { confirmation: 'DELETE MY ACCOUNT' })).status, 200);
   assert.equal(calls.at(-1), 'delete account');
-  assert.equal(calls.filter(c => c === 'delete').length, 7);
+  assert.equal(calls.filter(c => c === 'delete').length, 8);
 });

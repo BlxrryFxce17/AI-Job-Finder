@@ -45,6 +45,27 @@
     });
   }
 
+  let draftIdentity = '';
+  function clearChangedJobDrafts() {
+    const job = extractJobDetails();
+    if (draftIdentity === job.identityKey) return;
+    draftIdentity = job.identityKey;
+    currentAtsScoreData = null;
+    for (const id of ['ai-outreach-subject', 'ai-outreach-body', 'ai-recruiter-email', 'ai-cover-letter-text']) {
+      const element = document.getElementById(id);
+      if (element) element.value = '';
+    }
+    for (const id of ['ai-ats-results-box', 'ai-ats-score-badge', 'ai-email-source-badge', 'ai-outreach-status-box']) {
+      const element = document.getElementById(id);
+      if (element) element.style.display = 'none';
+    }
+    updateOutreachStats();
+    updateCoverLetterStats();
+  }
+  window.addEventListener('copilot-job-changed', clearChangedJobDrafts);
+  window.addEventListener('copilot-opened', clearChangedJobDrafts);
+  window.addEventListener('popstate', clearChangedJobDrafts);
+
   function updatePersonaBadges(persona) {
     const personaLabels = {
       fullstack: 'Full-Stack',
@@ -58,18 +79,19 @@
   }
 
   function initMatchTabUI() {
+    clearChangedJobDrafts();
     try {
       const job = extractJobDetails();
       const roleElem = document.getElementById('ai-ats-target-role');
       const compElem = document.getElementById('ai-ats-target-company');
-      if (roleElem) roleElem.textContent = job.role || 'Software Engineer';
-      if (compElem) compElem.textContent = job.company || 'Target Company';
+      if (roleElem) roleElem.textContent = job.role || 'Confirm job title';
+      if (compElem) compElem.textContent = job.company || 'Confirm employer';
 
       // Pre-fill subject line if empty or if containing default placeholder
       const subjectInp = document.getElementById('ai-outreach-subject');
       const cName = cachedProfile?.name || cachedProfile?.firstName || 'Candidate';
       if (subjectInp && (!subjectInp.value || subjectInp.value.includes('Software Engineer - Your Name') || subjectInp.value.includes('Your Name'))) {
-        subjectInp.value = `Application: ${job.role || 'Software Engineer'} – ${cName}`;
+        subjectInp.value = job.role ? `Application: ${job.role} – ${cName}` : '';
       }
 
       // Auto-attach detected email from page if present
@@ -84,22 +106,22 @@
           badge.style.display = 'inline-block';
           badge.textContent = 'Found on Page';
           badge.style.background = 'rgba(16, 185, 129, 0.2)';
-          badge.style.color = '#34d399';
+          badge.style.color = 'var(--cp-green)';
         }
         if (hint) {
           hint.textContent = `✓ Auto-attached contact email directly from this page: ${job.email}`;
-          hint.style.color = '#34d399';
+          hint.style.color = 'var(--cp-green)';
         }
       }
 
       // Auto-analyze once if not analyzed yet
-      if (!currentAtsScoreData) {
+      if (job.identityComplete && !currentAtsScoreData) {
         analyzeAtsMatch();
       }
 
       // Auto-draft cold outreach email if empty
       const bodyTa = document.getElementById('ai-outreach-body');
-      if (bodyTa && !bodyTa.value) {
+      if (job.identityComplete && bodyTa && !bodyTa.value) {
         draftOutreachEmail();
       }
     } catch (err) {
@@ -122,6 +144,7 @@
     const adviceText = document.getElementById('ai-ats-advice-text');
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const persona = await getActivePersona();
 
     if (btn) {
@@ -143,9 +166,10 @@
         }
       });
 
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       if (res?.success) {
         currentAtsScoreData = res;
-        const score = res.score || 70;
+        const score = res.score ?? 0;
         if (scoreNum) scoreNum.textContent = `${score}%`;
         if (scoreBadge) {
           scoreBadge.textContent = `${score}% Match`;
@@ -153,19 +177,18 @@
         }
 
         // Color theme based on score
-        let color = '#10b981'; // Green
+        let color = 'var(--cp-green)';
         let statusMsg = 'Excellent Alignment!';
         if (score < 60) {
-          color = '#f59e0b'; // Amber
+          color = 'var(--cp-warning)';
           statusMsg = 'Actionable Gaps Detected';
         } else if (score < 80) {
-          color = '#0284c7'; // Blue
+          color = 'var(--cp-green)';
           statusMsg = 'Strong Alignment';
         }
 
         if (scoreCircle) {
           scoreCircle.style.borderColor = color;
-          scoreCircle.style.boxShadow = `0 0 16px ${color}33`;
         }
         if (statusText) {
           statusText.textContent = statusMsg;
@@ -225,6 +248,7 @@
     const badge = document.getElementById('ai-email-source-badge');
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
 
     // Prioritize direct email found on the current job page
     if (job.email) {
@@ -233,11 +257,11 @@
         badge.style.display = 'inline-block';
         badge.textContent = 'Found on Page';
         badge.style.background = 'rgba(16, 185, 129, 0.2)';
-        badge.style.color = '#34d399';
+        badge.style.color = 'var(--cp-green)';
       }
       if (hint) {
         hint.textContent = `✓ Auto-attached contact email directly from this job posting: ${job.email}`;
-        hint.style.color = '#34d399';
+        hint.style.color = 'var(--cp-green)';
       }
       showToast(`✓ Attached email from page: ${job.email}`, 'success');
       return;
@@ -258,6 +282,7 @@
         }
       });
 
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       if (res?.success && res.email) {
         if (input) input.value = res.email;
         if (badge) {
@@ -266,13 +291,13 @@
         }
         if (hint) {
           hint.textContent = `✓ Found contact email via ${res.source || 'company records'} (${res.confidence || 'verified'})`;
-          hint.style.color = '#34d399';
+          hint.style.color = 'var(--cp-green)';
         }
         showToast(`✓ Found email: ${res.email}`, 'success');
       } else {
         if (hint) {
           hint.textContent = 'Could not auto-detect email. Enter the recruiter email manually above.';
-          hint.style.color = '#f59e0b';
+          hint.style.color = 'var(--cp-warning)';
         }
         showToast('No public recruiter email found on page. You can type it in.', 'info');
       }
@@ -292,6 +317,7 @@
     const bodyTa = document.getElementById('ai-outreach-body');
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const persona = await getActivePersona();
     const candidateName = cachedProfile?.name || cachedProfile?.firstName || 'Candidate';
 
@@ -305,11 +331,11 @@
         badge.style.display = 'inline-block';
         badge.textContent = 'Found on Page';
         badge.style.background = 'rgba(16, 185, 129, 0.2)';
-        badge.style.color = '#34d399';
+        badge.style.color = 'var(--cp-green)';
       }
       if (hint) {
         hint.textContent = `✓ Auto-attached contact email from page: ${job.email}`;
-        hint.style.color = '#34d399';
+        hint.style.color = 'var(--cp-green)';
       }
     }
 
@@ -331,6 +357,7 @@
         }
       });
 
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       if (res?.success) {
         if (subjectInp && res.subject) subjectInp.value = res.subject;
         if (bodyTa && res.body) {
@@ -359,15 +386,16 @@
     const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
     countSpan.textContent = `${words} words`;
     if (words >= 75 && words <= 160) {
-      countSpan.style.color = '#34d399';
+      countSpan.style.color = 'var(--cp-green)';
     } else if (words > 200) {
-      countSpan.style.color = '#f59e0b';
+      countSpan.style.color = 'var(--cp-warning)';
     } else {
-      countSpan.style.color = '#94a3b8';
+      countSpan.style.color = 'var(--cp-muted)';
     }
   }
 
   async function sendDirectOutreachEmail() {
+    clearChangedJobDrafts();
     const emailInp = document.getElementById('ai-recruiter-email');
     const subjectInp = document.getElementById('ai-outreach-subject');
     const bodyTa = document.getElementById('ai-outreach-body');
@@ -378,6 +406,12 @@
     const subject = (subjectInp?.value || '').trim();
     const body = (bodyTa?.value || '').trim();
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
+    if (draftIdentity && draftIdentity !== job.identityKey) {
+      clearChangedJobDrafts();
+      showToast('The job changed. Review a new draft before sending.', 'error');
+      return;
+    }
 
     if (!recipient || !recipient.includes('@') || !recipient.includes('.')) {
       if (emailInp) emailInp.focus();
@@ -402,15 +436,20 @@
     if (statusBox) {
       statusBox.style.display = 'block';
       statusBox.style.background = 'rgba(56, 189, 248, 0.1)';
-      statusBox.style.color = '#38bdf8';
+      statusBox.style.color = 'var(--cp-green)';
       statusBox.textContent = 'Connecting to email dispatcher and attaching CV...';
     }
 
     try {
+      const key = window.CopilotWorkflow.jobKey(location.href) + '|' + job.company + '|' + job.role;
+      const selected = await safeMsg({ action: 'GET_SELECTED_RESUME', payload: { jobKey: key } });
+      if (!selected?.success) throw new Error(selected?.error || 'Could not load the selected resume.');
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       const res = await safeMsg({
         action: 'SEND_OUTREACH_EMAIL',
         payload: {
-          recipientEmail: recipient,
+          to: recipient,
+          resumeVersionId: selected.resumeData?.versionId,
           subject,
           body,
           company: job.company,
@@ -419,10 +458,11 @@
         }
       });
 
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       if (res?.success) {
         if (statusBox) {
           statusBox.style.background = 'rgba(16, 185, 129, 0.15)';
-          statusBox.style.color = '#34d399';
+          statusBox.style.color = 'var(--cp-green)';
           statusBox.innerHTML = `✓ <strong>Email Delivered!</strong> Sent to <code>${escapeHtml(recipient)}</code> with your verified resume PDF attached. Application logged to dashboard.`;
         }
         if (sendBtn) {
@@ -433,7 +473,7 @@
       } else {
         if (statusBox) {
           statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-          statusBox.style.color = '#f87171';
+          statusBox.style.color = 'var(--cp-danger)';
           statusBox.innerHTML = `⚠ Failed: ${escapeHtml(res?.error || 'Email could not be dispatched')}. You can use "Open in Gmail" below as fallback.`;
         }
         if (sendBtn) {
@@ -445,7 +485,7 @@
     } catch (err) {
       if (statusBox) {
         statusBox.style.background = 'rgba(239, 68, 68, 0.15)';
-        statusBox.style.color = '#f87171';
+        statusBox.style.color = 'var(--cp-danger)';
         statusBox.textContent = 'Error: ' + err.message;
       }
       if (sendBtn) {
@@ -473,6 +513,7 @@
   }
 
   async function openInGmailDraft() {
+    clearChangedJobDrafts();
     const emailInp = document.getElementById('ai-recruiter-email');
     const subjectInp = document.getElementById('ai-outreach-subject');
     const bodyTa = document.getElementById('ai-outreach-body');
@@ -497,6 +538,7 @@
   }
 
   async function copyOutreachEmail() {
+    clearChangedJobDrafts();
     const su = (document.getElementById('ai-outreach-subject')?.value || '').trim();
     const body = (document.getElementById('ai-outreach-body')?.value || '').trim();
     const plainText = `Subject: ${su}\n\n${body}`;
@@ -517,6 +559,7 @@
 
   // ── Cover Letter Methods ───────────────────────────────────────────────────
   function initCoverLetterTabUI() {
+    clearChangedJobDrafts();
     try {
       getActivePersona().then(p => updatePersonaBadges(p));
       const text = document.getElementById('ai-cover-letter-text')?.value?.trim();
@@ -559,6 +602,7 @@
     const btn = document.getElementById('ai-btn-gen-cover-letter');
     const textTa = document.getElementById('ai-cover-letter-text');
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const persona = await getActivePersona();
     const candidate = await resolveCandidateProfileForLetter();
 
@@ -580,6 +624,7 @@
         }
       });
 
+      if (job.identityKey !== extractJobDetails().identityKey) return;
       if (res?.success && res.coverLetter) {
         if (textTa) {
           textTa.value = res.coverLetter;
@@ -617,6 +662,7 @@
   }
 
   async function downloadCoverLetterPdfDirect() {
+    clearChangedJobDrafts();
     const rawBody = (document.getElementById('ai-cover-letter-text')?.value || '').trim();
     if (!rawBody) {
       showToast('Please generate or write your cover letter first', 'error');
@@ -624,6 +670,7 @@
     }
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const candidate = await resolveCandidateProfileForLetter();
     const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -644,6 +691,7 @@
   }
 
   async function printCoverLetterHtml() {
+    clearChangedJobDrafts();
     const rawBody = (document.getElementById('ai-cover-letter-text')?.value || '').trim();
     if (!rawBody) {
       showToast('Please generate or write your cover letter first', 'error');
@@ -651,6 +699,7 @@
     }
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const candidate = await resolveCandidateProfileForLetter();
     const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -671,6 +720,7 @@
   }
 
   async function downloadCoverLetterTxt() {
+    clearChangedJobDrafts();
     const rawBody = (document.getElementById('ai-cover-letter-text')?.value || '').trim();
     if (!rawBody) {
       showToast('Cover letter is empty', 'error');
@@ -678,6 +728,7 @@
     }
 
     const job = extractJobDetails();
+    if (!window.requireJobIdentity(job)) return;
     const candidate = await resolveCandidateProfileForLetter();
     const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -696,6 +747,7 @@
   }
 
   function copyCoverLetter() {
+    clearChangedJobDrafts();
     const letter = (document.getElementById('ai-cover-letter-text')?.value || '').trim();
     if (!letter) {
       showToast('Cover letter is empty', 'error');

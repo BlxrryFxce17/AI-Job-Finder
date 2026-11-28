@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "AI Job Application Copilot & Autofill",
-  "version": "1.0.1",
+  "version": "1.2.2",
   "description": "1-click ATS application autofill, AI screening question generator, and job tracking copilot powered by your AI Job Finder portfolio.",
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://ai-job-finder-7dr8.onrender.com/*",
@@ -24,17 +25,24 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "<all_urls>"
+      ],
       "js": [
+        "scripts/workflowCore.js",
         "scripts/domUtils.js",
         "scripts/coverLetterTemplate.js",
         "scripts/formAutofill.js",
         "scripts/questionsHandler.js",
         "scripts/atsOutreach.js",
+        "scripts/applicationCopilot.js",
         "scripts/sidebarUi.js",
         "content.js"
       ],
-      "css": ["content.css"],
+      "css": [
+        "content.css",
+        "copilot.css"
+      ],
       "run_at": "document_idle",
       "all_frames": true
     }

@@ -1,4 +1,4 @@
-const { resumeLink, trackingLink } = require('../utils/signedLinks');
+const { resumeLink } = require('../utils/signedLinks');
 const express = require('express');
 const router = express.Router();
 const axios = require('axios');
@@ -31,34 +31,35 @@ async function getProfile(userId, includePdf = false) {
   return profile;
 }
 
-// Attach user resume PDF to mail options if available
-async function attachResumeToMailOptions(mailOptions, profile, userId) {
+// Attach the active master resume using its actual file format.
+async function attachResumeToMailOptions(mailOptions, profile, userId, job) {
+  if (await require('../utils/jobResume').attachSelectedJobResume(mailOptions, userId, job)) return true;
   if (!mailOptions.attachments) mailOptions.attachments = [];
 
   let resumeBuffer = profile?.resumePdf;
   let resumeFilename = profile?.resumeFilename || 'resume.pdf';
 
   // If resume buffer is not loaded, fetch directly from database
-  if (!resumeBuffer && (userId || profile?.userId || profile?._id)) {
-    const targetUserId = userId || profile?.userId || profile?._id;
-    const fullProf = await Profile.findOne({ userId: targetUserId }).select('resumePdf resumeFilename');
-    if (fullProf && fullProf.resumePdf) {
+  if ((!resumeBuffer || profile?.resumeDocxFilename) && (userId || profile?.userId)) {
+    const targetUserId = userId || profile?.userId;
+    const fullProf = await Profile.findOne({ userId: targetUserId }).select('resumePdf resumeFilename resumeDocxFilename +resumeDocx');
+    const wordSource = require('../utils/docxResume').fromProfile(fullProf);
+    if (wordSource) {
+      resumeBuffer = wordSource.buffer;
+      resumeFilename = wordSource.filename;
+    } else if (fullProf && fullProf.resumePdf) {
       resumeBuffer = fullProf.resumePdf;
       resumeFilename = fullProf.resumeFilename || resumeFilename;
     }
   }
 
   if (resumeBuffer && resumeBuffer.length > 0) {
-    const filename = resumeFilename.toLowerCase().endsWith('.pdf') ? resumeFilename : `${resumeFilename}.pdf`;
-    mailOptions.attachments.push({
-      filename,
-      content: resumeBuffer,
-      contentType: 'application/pdf'
-    });
-    console.log(`📎 [Email Dispatch] Attached user CV: "${filename}" (${(resumeBuffer.length / 1024).toFixed(1)} KB)`);
+    const attachment = await require('../utils/resumeAttachment').resumeAttachment(resumeBuffer, resumeFilename);
+    mailOptions.attachments.push(attachment);
+    console.log(`📎 [Email Dispatch] Attached user CV: "${attachment.filename}"`);
     return true;
   } else {
-    console.warn(`⚠️ [Email Dispatch] No resume PDF found to attach for user: ${userId || profile?.userId}`);
+    console.warn(`⚠️ [Email Dispatch] No resume found to attach for user: ${userId || profile?.userId}`);
     return false;
   }
 }
@@ -467,11 +468,8 @@ router.post('/send-email', requireAuth, async (req, res) => {
     const relevance = require('../utils/jobRelevance').scoreJob(job || {}, profile);
     if (relevance.excluded) return res.status(422).json({ error: `Profile relevance filter: ${relevance.reason}`, relevance });
 
-    const trackingJobId = job?.id || jobId;
     const baseUrl = process.env.PUBLIC_URL;
     const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
-    const trackClick = (url) => trackingLink(baseUrl, req.user.id, trackingJobId, url);
-    const trackingPixel = baseUrl ? `<img src="${trackingLink(baseUrl, req.user.id, trackingJobId)}" width="1" height="1" style="display:none;" />` : '';
 
     // Determine target recipients list
     let targetRecipients = [];
@@ -523,7 +521,7 @@ router.post('/send-email', requireAuth, async (req, res) => {
 
       const cleanBodyHtml = stripSignOff(cleanDraftEmailText(tailoredBodyText, profile, job?.company, job?.role, { preserveMarkdownLinks: true }), profile);
       const formattedDraft = formatEmailTextToHtml(cleanBodyHtml, resumeLinkUrl);
-      const linksHtml = buildSignatureLinks(profile, trackClick);
+      const linksHtml = buildSignatureLinks(profile);
 
       const htmlBody = `
         <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333; line-height: 1.6;">
@@ -534,12 +532,11 @@ router.post('/send-email', requireAuth, async (req, res) => {
           ${profile.phone ? `${profile.phone}<br/>` : ''}
           ${linksHtml}
           <br/>
-          ${trackingPixel}
         </div>
       `;
 
       const cleanBodyPlain = stripSignOff(cleanDraftEmailText(tailoredBodyText, profile, job?.company, job?.role, { preserveMarkdownLinks: false }), profile);
-      const plainTextSignature = buildPlainTextSignature(profile, trackClick);
+      const plainTextSignature = buildPlainTextSignature(profile);
       const fullPlainText = `${cleanBodyPlain}\n\n${plainTextSignature}`;
 
 
@@ -554,7 +551,7 @@ router.post('/send-email', requireAuth, async (req, res) => {
         messageId: `<${require('crypto').randomUUID()}@${(user.email || 'aijobfinder').split('@')[1] || 'aijobfinder.local'}>`
       };
 
-      await attachResumeToMailOptions(mailOptions, profile, req.user.id);
+      await attachResumeToMailOptions(mailOptions, profile, req.user.id, job);
       const info = await sendEmailViaAPI(user, mailOptions, { jobId: job?.id, idempotencyKey: job ? `application:${job._id}:${targetEmail.toLowerCase()}` : undefined });
       if (!primaryInfo) { primaryInfo = info; primaryDraftText = fullPlainText; }
 
@@ -582,11 +579,11 @@ router.post('/send-email', requireAuth, async (req, res) => {
       for (const result of summary.results) if (!job.recipientResults?.some(r => r.email === result.email)) job.recipientResults.push(result);
       job.pipelineStage = summary.partial ? 'partial' : summary.success ? 'sent' : 'failed';
       job.pipelineError = summary.results.filter(r => r.status !== 'sent').map(r => `${r.email}: ${r.reason}`).join('; ');
-      job.tracked = !!baseUrl;
+      job.tracked = false;
       await job.save().catch(err => summary.persistenceWarnings.push(err.message));
     }
     const message = `${summary.sentCount} sent, ${summary.blockedCount} blocked, ${summary.failedCount} failed or uncertain`;
-    res.json({ ...summary, message, error: summary.success ? undefined : message, tracked: !!baseUrl, emailDraft: primaryDraftText, messageId: primaryInfo?.messageId, sentRecipients: sentResults });
+    res.json({ ...summary, message, error: summary.success ? undefined : message, tracked: false, emailDraft: primaryDraftText, messageId: primaryInfo?.messageId, sentRecipients: sentResults });
 
   } catch (error) {
     console.error('Error sending email:', error);
@@ -731,11 +728,9 @@ ${hrName ? `Hi ${hrName.split(' ')[0]},` : (isHrTarget ? `Hi ${targetCompany} Re
     const baseUrl = process.env.PUBLIC_URL;
     const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
     const jobId = Date.now().toString() + Math.random().toString().substring(2, 6);
-    const trackClick = (url) => trackingLink(baseUrl, req.user.id, jobId, url);
-    const trackingPixel = baseUrl ? `<img src="${trackingLink(baseUrl, req.user.id, jobId)}" width="1" height="1" style="display:none;" />` : '';
 
     const cleanBodyPlain = stripSignOff(cleanDraftEmailText(draftText, profile, extractedCompany, extractedRole, { preserveMarkdownLinks: false }), profile);
-    const plainTextSignature = buildPlainTextSignature(profile, trackClick);
+    const plainTextSignature = buildPlainTextSignature(profile);
     const fullPlainText = `${cleanBodyPlain}\n\n${plainTextSignature}`;
     const cleanBodyHtml = stripSignOff(cleanDraftEmailText(draftText, profile, extractedCompany, extractedRole, { preserveMarkdownLinks: true }), profile);
 
@@ -803,10 +798,8 @@ ${profile.aiInstructions ? `\nEXTRA CUSTOM INSTRUCTIONS:\n${profile.aiInstructio
     const formattedDraft = formatEmailTextToHtml(cleanBodyHtml, resumeLinkUrl);
 
     const testJobId = Date.now().toString();
-    const trackClick = (url) => trackingLink(baseUrl, req.user.id, testJobId, url);
-    const trackingPixel = baseUrl ? `<img src="${trackingLink(baseUrl, req.user.id, testJobId)}" width="1" height="1" style="display:none;" />` : '';
 
-    const linksHtml = buildSignatureLinks(profile, trackClick);
+    const linksHtml = buildSignatureLinks(profile);
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333; line-height: 1.6;">
         ${formattedDraft}
@@ -816,11 +809,10 @@ ${profile.aiInstructions ? `\nEXTRA CUSTOM INSTRUCTIONS:\n${profile.aiInstructio
         ${profile.phone ? `${profile.phone}<br/>` : ''}
         ${linksHtml}
         <br/>
-        ${trackingPixel}
       </div>
     `;
 
-    const fullPlainText = `${cleanBodyPlain}\n\n${buildPlainTextSignature(profile, trackClick)}`;
+    const fullPlainText = `${cleanBodyPlain}\n\n${buildPlainTextSignature(profile)}`;
 
     const mailOptions = {
       from: myEmail,
@@ -847,7 +839,7 @@ ${profile.aiInstructions ? `\nEXTRA CUSTOM INSTRUCTIONS:\n${profile.aiInstructio
       status: 'Sent',
       emailDraft: fullPlainText,
       emailRecipient: myEmail,
-      tracked: !!baseUrl,
+      tracked: false,
       sentAt: new Date()
     });
     await testJob.save();

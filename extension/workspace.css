@@ -1,0 +1,13 @@
+/* An extension tab has no underlying application form. */
+html, body { margin: 0; background: #f5f1e8; color: #1b4d3e; font-family: system-ui, sans-serif; }
+#workspace-status { text-align: center; padding: 20px; }
+html.ai-copilot-sidebar-open { width: 100% !important; margin: 0 !important; }
+#ai-copilot-sidebar.open {
+  width: min(100%, 640px) !important;
+  max-width: 100vw !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+}
+#ai-copilot-dock-tab, #ai-copilot-sidebar #ai-sb-resizer,
+#ai-copilot-sidebar .ai-sb-tab-btn:not([data-tab="profile"]) { display: none !important; }

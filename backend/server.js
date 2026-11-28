@@ -196,7 +196,7 @@ cron.schedule('0 11 * * *', async () => {
 
     for (const user of users) {
       // Process incoming bounces for this user
-      try { await processBounces(user); } catch (err) { console.warn('[Cron] Bounce check failed for a user:', err.message); }
+      try { if (await processBounces(user)) continue; } catch (err) { console.warn('[Cron] Bounce check failed for a user:', err.message); }
 
       const controls = require('./utils/safetyControls').controlsFor(user);
       if (user.deleting) continue;

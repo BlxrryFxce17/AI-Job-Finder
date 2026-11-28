@@ -36,7 +36,7 @@ test('resume downloads reject userId-only access and query only the signed owner
   const owner = new mongoose.Types.ObjectId();
   const other = new mongoose.Types.ObjectId();
   let requestedOwner;
-  Profile.findOne = async filter => { requestedOwner = filter.userId; return { resumePdf: Buffer.from('test PDF'), resumeFilename: 'resume.pdf' }; };
+  Profile.findOne = async filter => { requestedOwner = filter.userId; return { resumePdf: Buffer.from('%PDF-1.4\n%%EOF'), resumeFilename: 'resume.pdf' }; };
   const router = require('../routes/profileRoutes');
   const denied = await invoke(router, '/resume-pdf', { query: { userId: String(owner) } });
   assert.equal(denied.status, 401); assert.equal(requestedOwner, undefined);

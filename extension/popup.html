@@ -181,7 +181,7 @@
     }
 
     .btn-primary {
-      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+      background: #1b4d3e;
       color: #ffffff;
       box-shadow: 0 4px 15px rgba(2, 132, 199, 0.35);
     }
@@ -290,34 +290,35 @@
       border-top: 1px solid rgba(255, 255, 255, 0.05);
     }
   </style>
+<link rel="stylesheet" href="popup-theme.css">
 </head>
 <body>
   <div class="header">
     <div class="brand">
-      <div class="brand-icon">⚡</div>
-      <div class="brand-name">AI Job Copilot</div>
+      <div class="brand-icon">J</div>
+      <div class="brand-name">JobFinder</div>
     </div>
     <div id="statusBadge" class="status-badge offline">
       <span class="status-dot"></span>
-      <span id="statusText">Checking...</span>
+      <span id="statusText" aria-live="polite">Checking...</span>
     </div>
   </div>
 
   <div class="content">
-    <div id="noticeBanner" class="notice"></div>
+    <div id="noticeBanner" role="status" class="notice"></div>
 
     <!-- Connected Profile View -->
     <div id="profileSection" class="card" style="display: none;">
       <div class="profile-title">
-        <span id="profileName">Candidate</span>
+        <span id="profileName"></span>
         <span style="font-size: 10px; font-weight: 600; color: #38bdf8; background: rgba(56, 189, 248, 0.1); padding: 2px 6px; borderRadius: 4px;">SYNCED</span>
       </div>
       <div id="profileRole" class="profile-subtitle">Software Engineer</div>
 
       <div class="meta-list">
-        <div class="meta-row"><span class="meta-icon">✉️</span><span id="profileEmail">user@email.com</span></div>
-        <div class="meta-row"><span class="meta-icon">📞</span><span id="profilePhone">Not set</span></div>
-        <div class="meta-row"><span class="meta-icon">🔗</span><span id="profileLinks">GitHub • LinkedIn • Portfolio</span></div>
+        <div class="meta-row"><span class="meta-icon">✉️</span><span id="profileEmail"></span></div>
+        <div class="meta-row"><span class="meta-icon">📞</span><span id="profilePhone"></span></div>
+        <div class="meta-row"><span class="meta-icon">🔗</span><span id="profileLinks"></span></div>
       </div>
 
       <div id="skillsContainer" class="skills-pills"></div>
@@ -331,7 +332,7 @@
       </p>
       <button id="btnAutoSync" class="btn btn-primary">
         <span>🔄</span>
-        <span>Auto-Sync Token from Web App</span>
+        <span>Sync profile from JobFinder</span>
       </button>
 
       <button id="btnToggleManualToken" class="btn btn-secondary" style="font-size: 11px; padding: 6px;">
@@ -344,13 +345,13 @@
       </div>
     </div>
 
-    <!-- Actions Section -->
-    <div id="actionsSection" style="display: none;">
-      <button id="btnOpenSidebarCurrentTab" class="btn btn-primary" style="margin-bottom: 8px; background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);">
+      <button id="btnOpenSidebarCurrentTab" class="btn btn-primary" style="margin-bottom: 8px; background: #1b4d3e;">
         <span>⚡</span>
         <span>Open Copilot Sidebar (Right-Side)</span>
       </button>
 
+    <!-- Actions Section -->
+    <div id="actionsSection" style="display: none;">
       <button id="btnAutofillCurrentTab" class="btn btn-secondary">
         <span>🚀</span>
         <span>Quick Autofill Active Page</span>

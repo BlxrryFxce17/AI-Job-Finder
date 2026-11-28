@@ -95,10 +95,10 @@
 
     // Update count badge & fill all button
     if (badge) {
-      badge.textContent = `${detectedQuestions.length} Question${detectedQuestions.length === 1 ? '' : 's'}`;
+      badge.textContent = String(detectedQuestions.length);
     }
     if (fillAllBtn) {
-      fillAllBtn.style.display = detectedQuestions.length >= 2 ? 'inline-block' : 'none';
+      fillAllBtn.hidden = detectedQuestions.length < 2;
     }
 
     if (detectedQuestions.length === 0) {

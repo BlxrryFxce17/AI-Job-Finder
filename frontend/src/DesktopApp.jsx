@@ -1,3 +1,4 @@
+import JobResumeEditor from './components/JobResumeEditor';
 import RecruiterEvidence from './components/RecruiterEvidence';
 import SafetyCenter from './components/SafetyCenter';
 import React from 'react';
@@ -4311,8 +4312,8 @@ export default function DesktopApp(props) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <label className="btn btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', fontSize: '12px' }}>
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                      Upload New PDF
-                      <input type="file" accept="application/pdf" onChange={handleResumeUpload} style={{ display: 'none' }} />
+                      Upload PDF or Word
+                      <input type="file" accept=".pdf,.docx" onChange={handleResumeUpload} style={{ display: 'none' }} />
                     </label>
                     {profile.resumeFilename ? (
                       <span style={{ fontSize: '12px', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.1)', padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(56, 189, 248, 0.2)' }}>
@@ -4320,7 +4321,7 @@ export default function DesktopApp(props) {
                       </span>
                     ) : (
                       <span style={{ fontSize: '12px', color: 'var(--text-3)' }}>
-                        No PDF uploaded yet
+                        No resume uploaded yet
                       </span>
                     )}
                   </div>
@@ -4384,6 +4385,9 @@ export default function DesktopApp(props) {
                   </div>
 
                   {/* Gmail App Password (Optional Direct Dispatch) */}
+                  {profile.gmailReadIssue && <p role="status">
+                    Gmail bounce checks are paused. <a href={`${API_BASE}/api/auth/google`}>Reconnect Gmail</a> with this account and allow read access.
+                  </p>}
                   <div style={{
                     background: 'rgba(255, 255, 255, 0.02)',
                     border: '1px solid var(--border)',
@@ -5589,7 +5593,8 @@ export default function DesktopApp(props) {
 
                           {/* Actions Column */}
                           <td style={{ width: '95px', textAlign: 'center', padding: '10px 4px' }}>
-                            <div style={{ display: 'flex', flexDirection: 'row', gap: '2px', alignItems: 'center', justifyContent: 'center' }}>
+                            <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '2px', alignItems: 'center', justifyContent: 'center' }}>
+                              <JobResumeEditor job={job} apiFetch={apiFetch} setJobs={setJobs} compact />
                               {/* View Details Modal */}
                               <button
                                 className="icon-btn"

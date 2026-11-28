@@ -1,3 +1,4 @@
+import JobResumeEditor from './components/JobResumeEditor';
 import RecruiterEvidence from './components/RecruiterEvidence';
 import SafetyCenter from './components/SafetyCenter';
 import React from 'react';
@@ -2350,6 +2351,7 @@ export default function MobileApp(props) {
                         })()}
                       </div>
                     )}
+                    <JobResumeEditor job={job} apiFetch={apiFetch} setJobs={setJobs} />
                     <div className="mobile-card-footer">
                       <span className="mobile-card-date">
                         {tab === 'applied'
@@ -2426,7 +2428,7 @@ export default function MobileApp(props) {
                 <label className="btn btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', background: 'var(--surface-3)', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                   Choose File
-                  <input type="file" accept="application/pdf" onChange={handleResumeUpload} style={{ display: 'none' }} />
+                  <input type="file" accept=".pdf,.docx" onChange={handleResumeUpload} style={{ display: 'none' }} />
                 </label>
                 {profile.resumeFilename ? (
                   <span style={{ fontSize: '13px', color: 'var(--text-1)' }}>
@@ -2524,6 +2526,9 @@ export default function MobileApp(props) {
 
             {/* 4. Email Connection */}
             <h2 className="mobile-section-title" style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>Email Connection</h2>
+                  {profile.gmailReadIssue && <p role="status">
+                    Gmail bounce checks are paused. <a href={`${API_BASE}/api/auth/google`}>Reconnect Gmail</a> with this account and allow read access.
+                  </p>}
             <div className="mobile-card" style={{ padding: '16px' }}>
               {profile.emailUser ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

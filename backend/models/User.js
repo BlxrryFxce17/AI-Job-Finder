@@ -16,6 +16,8 @@ const userSchema = new mongoose.Schema({
   name: { type: String },
   googleRefreshToken: { type: String, default: '' },
   googleAccessToken: { type: String, default: '' },
+  gmailReadIssue: { type: String, default: '' },
+  gmailReadIssueClient: { type: String, default: '' },
   googleTokenExpiry: { type: Number, default: 0 },
   gmailAppPassword: { type: String, default: '' }
 }, { timestamps: true });

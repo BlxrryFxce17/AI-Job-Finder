@@ -270,6 +270,8 @@ async function sendEmailViaAPI(user, mailOptions, sendOptions = {}) {
     await require('../models/Job').updateOne({ userId: user._id || user.id, id: sendOptions.jobId }, { $set: { pipelineStage, pipelineError } }).catch(() => {});
   };
   try {
+    require('./directLinks').removeEmailTracking(mailOptions);
+    await require('./resumeAttachment').normalizeResumeAttachments(mailOptions);
     const result = await managedDispatch(user, mailOptions, { ...sendOptions, onState }, deliverEmail);
     await onState('sent');
     return result;
@@ -570,7 +572,8 @@ async function autoBlockBouncedEmail(userId, email, company = '') {
 }
 
 async function processBounces(user) {
-  if (!user.googleRefreshToken) return;
+  const access = require('./gmailReadAccess');
+  if (!user.googleRefreshToken || access.currentIssue(user)) return access.currentIssue(user);
 
   const oauth2Client = new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
@@ -615,7 +618,9 @@ async function processBounces(user) {
       }
     }
   } catch (err) {
-    console.error('Error processing Gmail bounces:', err.message);
+    const issue = await access.recordIssue(user, err);
+    if (issue) return issue;
+    throw err;
   }
 }
 
@@ -1324,7 +1329,7 @@ async function discoverEmailForJob(company, domain, jd, failedEmails = [], callA
 function formatEmailTextToHtml(rawText, resumeLinkUrl = null) {
   if (!rawText) return '';
   
-  let text = String(rawText).trim();
+  let text = require('./directLinks').directText(String(rawText).trim());
 
   // 1. Separate P.S. into its own paragraph if squished (using word boundary so https:// is not matched)
   text = text.replace(/(^|[^\n])\s*(\b[Pp]\.?[Ss]\.?(?:\s*:|(?=\s)))/g, '$1\n\n$2');
@@ -1354,11 +1359,6 @@ function formatEmailTextToHtml(rawText, resumeLinkUrl = null) {
   // 6. Convert markdown links [text](url) to styled HTML links
   text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (match, label, url) => {
     let targetUrl = url.trim();
-    // If url is root GitHub profile, resolve to project repo
-    if (/^https?:\/\/(www\.)?github\.com\/[^/]+\/?$/i.test(targetUrl)) {
-      const slug = label.trim().replace(/\s+/g, '-');
-      targetUrl = `${targetUrl.replace(/\/$/, '')}/${slug}`;
-    }
     return `<a href="${targetUrl}" target="_blank" style="color: #0284c7; text-decoration: underline; font-weight: 600;">${label}</a>`;
   });
 
@@ -1391,7 +1391,7 @@ function formatEmailTextToHtml(rawText, resumeLinkUrl = null) {
 
 function cleanDraftEmailText(text, profile = {}, company = '', role = '', options = {}) {
   if (!text) return '';
-  let cleaned = String(text);
+  let cleaned = require('./directLinks').directText(String(text));
 
   // 1. Remove markdown bold **text** or __text__
   cleaned = cleaned.replace(/\*\*(.*?)\*\*/g, '$1');
@@ -1655,7 +1655,8 @@ function getEffectivePortfolio(profile) {
   return profile.github || '';
 }
 
-function buildSignatureLinks(profile, trackClick = (url) => url) {
+function buildSignatureLinks(profile) {
+  const trackClick = require('./directLinks').directUrl;
   const links = [];
   const portfolioUrl = getEffectivePortfolio(profile);
   
@@ -1671,7 +1672,8 @@ function buildSignatureLinks(profile, trackClick = (url) => url) {
   return links.join(' | ');
 }
 
-function buildPlainTextSignature(profile, trackClick = (url) => url) {
+function buildPlainTextSignature(profile) {
+  const trackClick = require('./directLinks').directUrl;
   const portfolioUrl = getEffectivePortfolio(profile);
   const links = [];
   if (profile && profile.linkedin) links.push(`[LinkedIn](${trackClick(profile.linkedin)})`);

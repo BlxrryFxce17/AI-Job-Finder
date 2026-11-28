@@ -1,3 +1,4 @@
+import { directEmailText } from './directLinks';
 export function getEffectivePortfolio(profile) {
   if (!profile) return '';
   if (profile.portfolio && typeof profile.portfolio === 'string' && profile.portfolio.trim()) {
@@ -191,7 +192,7 @@ export function cleanDraftText(text, profile = {}, options = {}) {
     }
   }
 
-  return cleaned.trim();
+  return directEmailText(cleaned.trim());
 }
 
 // Clean follow-up draft and omit signature

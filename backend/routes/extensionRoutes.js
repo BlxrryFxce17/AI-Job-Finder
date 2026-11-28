@@ -21,6 +21,8 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 
 // Every extension operation uses the authenticated tenant, including AI endpoints.
 router.use(requireAuth);
+router.use('/resume-versions', require('./resumeVersionRoutes'));
+router.post('/capture-job', require('../utils/extensionCapture').createCaptureHandler());
 
 // 1. Health / Status Check
 router.get('/status', async (req, res) => {
@@ -140,8 +142,8 @@ router.get('/profile', async (req, res) => {
         workExperience: profile.workExperience || [],
         education: profile.education || [],
         achievements: profile.achievements || [],
-        hasResumePdf: !!profile.resumePdf,
-        resumeFilename: profile.resumeFilename || '',
+        hasResumePdf: !!(profile.resumePdf || profile.resumeDocxFilename),
+        resumeFilename: profile.resumeDocxFilename || profile.resumeFilename || '',
         resumePdfBase64: profile.resumePdf ? profile.resumePdf.toString('base64') : null,
         selectedRepoNames: profile.selectedRepoNames || [],
         learnedRules: profile.learnedRules || [],
@@ -225,9 +227,15 @@ router.put('/profile', requireAuth, async (req, res) => {
 // 2c. Get Active Resume Data & Base64 Binary for 1-Click Attachment
 router.get('/resume', requireAuth, async (req, res) => {
   try {
-    const profile = await Profile.findOne({ userId: req.user.id });
+    const profile = await Profile.findOne({ userId: req.user.id }).select('+resumeDocx');
     if (!profile) return res.status(404).json({ error: 'Profile not found' });
 
+    const wordSource = require('../utils/docxResume').fromProfile(profile);
+    if (wordSource) {
+      return res.json({ success: true, hasResumePdf: true, format: 'docx',
+        resumeFilename: wordSource.filename, mimeType: require('../utils/docxResume').MIME,
+        resumePdfBase64: wordSource.buffer.toString('base64') });
+    }
     res.json({
       success: true,
       hasResumePdf: !!profile.resumePdf,
@@ -246,6 +254,8 @@ router.get('/resume', requireAuth, async (req, res) => {
 // 2d. Direct Resume Upload from Extension Sidebar (PDF or JSON with base64)
 router.post('/resume-upload', requireAuth, upload.single('resume'), async (req, res) => {
   try {
+    const sourceFilename = req.file?.originalname || req.body?.filename || '';
+    if (/\.docx$/i.test(sourceFilename)) return await require('../utils/resumeSource').uploadWordSource(req, res);
     let dataBuffer = null;
     let filename = 'resume.pdf';
 
@@ -374,7 +384,7 @@ ${rawText.substring(0, 5000)}
     });
   } catch (err) {
     console.error('[Extension API] Failed to upload resume:', err);
-    res.status(500).json({ error: 'Failed to process and parse resume file' });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to process and parse resume file' });
   }
 });
 
@@ -1093,13 +1103,10 @@ router.post('/draft-email', async (req, res) => {
     function buildExtensionSignOff(p, candName) {
       const name = candName || p?.name || 'Candidate';
       const phone = (p?.phone || '').trim();
-      const baseUrl = (process.env.PUBLIC_URL || 'https://ai-job-finder-7dr8.onrender.com').replace(/\/+$/, '');
-      const clickId = Date.now().toString() + Math.random().toString().substring(2, 6);
-
       const trackClick = (url) => {
         if (!url) return '';
         const clean = url.trim();
-        return clean;
+        return require('../utils/directLinks').directUrl(clean);
       };
 
       const links = [];
@@ -1292,12 +1299,21 @@ router.post('/send-outreach-email', async (req, res) => {
       messageId: rfcMsgId
     };
 
-    if (profile?.resumePdf) {
-      mailOptions.attachments.push({
-        filename: profile.resumeFilename || 'Resume.pdf',
-        content: profile.resumePdf,
-        contentType: 'application/pdf'
-      });
+    const versionId = req.body.resumeVersionId;
+    if (versionId) {
+      if (!require('mongoose').isValidObjectId(versionId)) return res.status(400).json({ error: 'Invalid resume selection.' });
+      const version = await require('../models/ResumeVersion').findOne({ _id: versionId, userId: req.user.id }).select('+docx').lean();
+      if (!version || version.jobKey !== require('../utils/resumeTailoring').jobKey(req.body.url) ||
+          version.company !== company || version.role !== role) return res.status(409).json({ error: 'Choose a resume saved for this job before sending.' });
+      if (version.format === 'docx') mailOptions.attachments.push(await require('../utils/docxResume').attachment(version));
+      else mailOptions.attachments.push({ filename: version.filename, content: await require('../utils/resumeTailoring').pdf(version), contentType: 'application/pdf' });
+    } else {
+      const source = await Profile.findOne({ userId: req.user.id }).select('+resumeDocx');
+      const wordSource = require('../utils/docxResume').fromProfile(source);
+      if (wordSource) mailOptions.attachments.push({ filename: wordSource.filename,
+        content: wordSource.buffer, contentType: require('../utils/docxResume').MIME });
+      else if (profile?.resumePdf) mailOptions.attachments.push({ filename: profile.resumeFilename || 'Resume.pdf',
+        content: profile.resumePdf, contentType: 'application/pdf' });
     }
 
     const info = await sendEmailViaAPI(user || {}, mailOptions);
@@ -1310,6 +1326,8 @@ router.post('/send-outreach-email', async (req, res) => {
         role: (role || 'Software Engineer').trim(),
         status: 'Sent',
         source: 'Extension Direct Outreach',
+        resumeVersionId: versionId || undefined,
+        applyLink: req.body.url || '',
         emailRecipient: to.trim(),
         emailDraft: body.trim(),
         sentAt: new Date(),

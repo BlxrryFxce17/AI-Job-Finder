@@ -1,0 +1,23 @@
+.job-resume-editor { margin: auto; box-sizing: border-box; width: min(760px, calc(100vw - 24px)); max-height: 90dvh; padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 12px); background: var(--surface-2); color: var(--text-1); }
+.job-resume-editor::backdrop { background: rgba(0, 0, 0, .72); }
+.job-resume-editor[open] { display: flex; flex-direction: column; }
+.job-resume-editor header, .job-resume-editor footer { padding: 18px 22px; flex-shrink: 0; }
+.job-resume-editor header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--border); }
+.job-resume-editor h2 { font-size: 20px; margin: 0; }
+.job-resume-editor p { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.job-resume-editor-body { padding: 18px 22px; overflow-y: auto; min-height: 0; }
+.job-resume-editor summary { cursor: pointer; }
+.job-resume-jd, .job-resume-paragraph p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-resume-upload { display: block; margin: 20px 0; font-size: 13px; }
+.job-resume-upload input { display: block; margin-top: 10px; max-width: 100%; }
+.job-resume-paragraph { padding: 18px 0; border-bottom: 1px solid var(--border); }
+.job-resume-paragraph textarea { box-sizing: border-box; width: 100%; min-height: 100px; padding: 12px; font: inherit; line-height: 1.6; resize: vertical; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-3); color: var(--text-1); }
+.job-resume-editor footer { border-top: 1px solid var(--border); }
+.job-resume-editor footer > div { display: flex; gap: 10px; flex-wrap: wrap; }
+.job-resume-editor :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 600px) { .job-resume-editor header, .job-resume-editor footer, .job-resume-editor-body { padding: 14px; } }
+
+.job-resume-trigger { color: var(--accent); padding: 4px; font-size: 11px; }
+.job-resume-description { box-sizing: border-box; width: 100%; min-height: 160px; margin: 10px 0; padding: 10px; border: 1px solid var(--border); background: var(--surface-3); color: var(--text-1); font: inherit; }
+
+.job-resume-editor-actions { display: flex; gap: 10px; flex-wrap: wrap; }

@@ -2,6 +2,28 @@
 const DEFAULT_API_BASE = 'https://ai-job-finder-7dr8.onrender.com';
 const PRODUCTION_WEB_APP = 'https://ai-job-finder-alpha.vercel.app';
 
+function directEmailUrl(value) {
+  let current = String(value || '').trim();
+  for (let depth = 0; depth < 6; depth++) {
+    let url;
+    try { url = new URL(current); } catch { return current; }
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    if (!/^\/api\/track-click\/[^/]+\/?$/.test(url.pathname)) return current;
+    let destination = url.searchParams.get('url');
+    if (!destination) {
+      try {
+        const encoded = (url.searchParams.get('token') || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+        const claims = JSON.parse(new TextDecoder().decode(bytes));
+        if (claims.purpose === 'click') destination = claims.url;
+      } catch { return ''; }
+    }
+    if (typeof destination !== 'string' || !/^https?:\/\//i.test(destination)) return '';
+    current = destination;
+  }
+  return '';
+}
+
 async function getStoredSettings() {
   return new Promise((resolve) => {
     chrome.storage.local.get(['ai_job_token', 'ai_job_api_base'], (items) => {
@@ -13,71 +35,86 @@ async function getStoredSettings() {
   });
 }
 
-function getDefaultProfileTemplate() {
+// A session belongs to one backend. Never retry its bearer token on another origin.
+async function apiFetch(endpoint, options = {}, preferredBase = null) {
+  const base = preferredBase || DEFAULT_API_BASE;
+  const isProfile = ['/api/extension/profile', '/api/profile', '/api/extension/resume'].includes(endpoint);
+  const timeoutMs = endpoint.endsWith('/suggestions') ? 90000 : isProfile ? 25000 : endpoint.includes('generate-answer') || endpoint.includes('resume-versions') ? 15000 : 2500;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(base + endpoint, { ...options, signal: controller.signal });
+    if (res.ok) return await res.json();
+    const body = await res.json().catch(() => null);
+    throw Object.assign(new Error(body?.error || body?.message || `Server returned HTTP ${res.status}`), { status: res.status });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const DASHBOARDS = new Map([
+  [PRODUCTION_WEB_APP, DEFAULT_API_BASE],
+  ['http://localhost:5173', 'http://localhost:5000'],
+  ['http://127.0.0.1:5173', 'http://localhost:5000']
+]);
+
+async function syncDashboardSession(activeOnly) {
+  const tabs = await chrome.tabs.query(activeOnly ? { active: true, currentWindow: true } : {});
+  const candidates = tabs.filter(tab => tab.url && DASHBOARDS.has(new URL(tab.url).origin));
+  if (!candidates.length) return { success: false, noDashboard: true, error: 'Open JobFinder in this browser and sign in to sync your profile.' };
+  for (const tab of candidates.sort((a, b) => Number(b.active) - Number(a.active))) {
+    const origin = new URL(tab.url).origin;
+    const [{ result } = {}] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [origin],
+      func: expectedOrigin => location.origin === expectedOrigin
+        ? localStorage.getItem('token') || sessionStorage.getItem('token')
+        : null
+    });
+    if (result) {
+      await chrome.storage.local.set({ ai_job_token: result, ai_job_api_base: DASHBOARDS.get(origin) });
+      return { success: true };
+    }
+    if (activeOnly) {
+      const settings = await getStoredSettings();
+      if (settings.apiBase === DASHBOARDS.get(origin)) await chrome.storage.local.remove('ai_job_token');
+    }
+  }
+  return { success: false, error: 'Sign in to the JobFinder dashboard, then sync again.' };
+}
+
+function normalizeProfile(raw) {
+  const fullName = (raw.fullName || raw.name || [raw.firstName, raw.lastName].filter(Boolean).join(' ')).trim();
+  const [firstName, ...rest] = fullName.split(/\s+/);
+  // The web profile also contains account settings. Only expose candidate fields.
+  const keys = ['fatherName', 'preferredName', 'phone', 'addressLine1', 'city', 'state', 'postalCode',
+    'country', 'authorizedToWork', 'requireSponsorship', 'formerEmployee', 'linkedin', 'github',
+    'portfolio', 'projectUrl', 'title', 'experienceLevel', 'skills', 'workExperience', 'education',
+    'achievements', 'hasResumePdf', 'resumeFilename', 'selectedRepoNames', 'learnedRules', 'availability', 'desiredSalary'];
   return {
-    fullName: '',
-    firstName: '',
-    lastName: '',
-    fatherName: '',
-    preferredName: '',
-    email: '',
-    phone: '',
-    addressLine1: '',
-    city: '',
-    state: '',
-    postalCode: '',
-    country: 'India',
-    authorizedToWork: true,
-    requireSponsorship: false,
-    formerEmployee: false,
-    title: '',
-    linkedin: '',
-    github: '',
-    portfolio: '',
-    resumeUrl: '',
-    projectUrl: '',
-    selectedRepoNames: [],
-    skills: []
+    ...Object.fromEntries(keys.filter(key => raw[key] !== undefined).map(key => [key, raw[key]])),
+    fullName, name: fullName, firstName: raw.firstName || firstName, lastName: raw.lastName || rest.join(' '),
+    email: raw.email || raw.emailUser || '', resumeUrl: raw.resumeUrl || raw.cvUrl || '',
+    repos: raw.repos || raw.githubInsights?.repos || []
   };
 }
 
-// Resilient API Fetch with Production Cloud & Local Fallback (Prioritizes local running server)
-async function apiFetch(endpoint, options = {}, preferredBase = null) {
-  const isAiGen = endpoint.includes('generate-answer');
-  const timeoutMs = isAiGen ? 15000 : 2500;
-
-  // Always try local development server first when running, then preferredBase, then remote
-  const bases = [
-    'http://127.0.0.1:5000',
-    'http://localhost:5000',
-    preferredBase,
-    DEFAULT_API_BASE
-  ];
-
-  let lastErr = null;
-  for (const base of Array.from(new Set(bases.filter(Boolean)))) {
+async function readCloudProfile(token, apiBase, dashboardFirst) {
+  const endpoints = dashboardFirst
+    ? ['/api/profile', '/api/extension/profile']
+    : ['/api/extension/profile', '/api/profile'];
+  for (const endpoint of endpoints) {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-      const res = await fetch(`${base}${endpoint}`, {
-        ...options,
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      if (res.ok) {
-        return await res.json();
+      const result = await apiFetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }, apiBase);
+      const raw = result?.profile || result;
+      if (!raw || result.success === false || !['fullName', 'firstName', 'name', 'email', 'emailUser', 'userId'].some(key => Object.hasOwn(raw, key))) {
+        throw new Error('The server did not return a candidate profile.');
       }
-      const errJson = await res.json().catch(() => null);
-      if (errJson && (errJson.error || errJson.message)) {
-        throw new Error(errJson.error || errJson.message);
-      }
-      throw new Error(`Server returned HTTP ${res.status}`);
-    } catch (err) {
-      lastErr = err;
+      return normalizeProfile(raw);
+    } catch (error) {
+      if (endpoint === endpoints[1] || error.status === 401 || error.status === 403 || error.name === 'AbortError') throw error;
     }
   }
-  throw lastErr || new Error('Failed to reach backend');
 }
 
 // 1. Message Dispatcher
@@ -174,11 +211,64 @@ function generateAdaptiveCoverLetter(payload) {
   };
 }
 
+// Partition every candidate cache by account token and backend, including in-flight requests.
+async function accountStorage(token, apiBase) {
+  const bytes = new TextEncoder().encode(`${apiBase}|${token || 'signed-out'}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const prefix = 'account:' + [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('') + ':';
+  const scoped = key => /^(ai_copilot_|ai_active_persona)/.test(key) ? prefix + key : key;
+  return {
+    get(keys, callback) { chrome.storage.local.get(keys.map(scoped), values => callback(Object.fromEntries(keys.map(key => [key, values[scoped(key)]])))); },
+    set(values, callback = () => {}) { return chrome.storage.local.set(Object.fromEntries(Object.entries(values).map(([key, value]) => [scoped(key), value])), callback); },
+    remove(keys, callback = () => {}) { return chrome.storage.local.remove((Array.isArray(keys) ? keys : [keys]).map(scoped), callback); }
+  };
+}
+
 async function handleRequest(request, sender) {
   const { action, payload } = request;
   const { token, apiBase } = await getStoredSettings();
+  const localStorage = await accountStorage(token, apiBase);
 
   switch (action) {
+    case 'SET_SELECTED_RESUME': {
+      if (!token) return { success: false, error: 'Connect your account first' };
+      await new Promise(resolve => localStorage.set({ ai_copilot_selected_resume: payload }, resolve));
+      return { success: true };
+    }
+    case 'CLEAR_SELECTED_RESUME': {
+      await new Promise(resolve => localStorage.remove('ai_copilot_selected_resume', resolve));
+      return { success: true };
+    }
+    case 'GET_SELECTED_RESUME': {
+      const stored = await new Promise(resolve => localStorage.get(['ai_copilot_selected_resume'], resolve));
+      const selected = stored.ai_copilot_selected_resume;
+      if (!token || !selected?.id || selected.jobKey !== payload?.jobKey) return { success: true, resumeData: null };
+      try {
+        const result = await apiFetch('/api/extension/resume-versions/' + encodeURIComponent(selected.id), { headers: { Authorization: `Bearer ${token}` } }, apiBase);
+        return { success: true, resumeData: { ...result, versionId: selected.id } };
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        await new Promise(resolve => localStorage.remove('ai_copilot_selected_resume', resolve));
+        return { success: true, resumeData: null };
+      }
+    }
+    case 'CAPTURE_JOB': {
+      if (!token) return { success: false, error: 'Connect your JobFinder account first.' };
+      return apiFetch('/api/extension/capture-job', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, apiBase);
+    }
+    case 'SUGGEST_RESUME_EDITS':
+    case 'PREVIEW_RESUME':
+    case 'SAVE_RESUME_VERSION':
+    case 'LIST_RESUME_VERSIONS':
+    case 'DELETE_RESUME_VERSION':
+    case 'GET_RESUME_VERSION': {
+      if (!token) return { success: false, error: 'Connect your JobFinder account to tailor a resume.' };
+      const base = '/api/extension/resume-versions';
+      const endpoint = action === 'SUGGEST_RESUME_EDITS' ? base + '/suggestions' : action === 'PREVIEW_RESUME' ? base + '/preview' : action === 'LIST_RESUME_VERSIONS' ? base + '?url=' + encodeURIComponent(payload.url) + (payload.company ? '&company=' + encodeURIComponent(payload.company) : '') + (payload.role ? '&role=' + encodeURIComponent(payload.role) : '') : ['GET_RESUME_VERSION', 'DELETE_RESUME_VERSION'].includes(action) ? base + '/' + encodeURIComponent(payload.id) : base;
+      const post = action === 'SUGGEST_RESUME_EDITS' || action === 'PREVIEW_RESUME' || action === 'SAVE_RESUME_VERSION';
+      return apiFetch(endpoint, { method: post ? 'POST' : action === 'DELETE_RESUME_VERSION' ? 'DELETE' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(post ? { body: JSON.stringify(payload) } : {}) }, apiBase);
+    }
+
     case 'GET_STATUS': {
       try {
         const headers = {};
@@ -215,56 +305,34 @@ async function handleRequest(request, sender) {
     }
 
     case 'GET_PROFILE': {
-      const local = await new Promise(r => chrome.storage.local.get(['ai_copilot_local_profile'], r));
-      let localProfile = local.ai_copilot_local_profile || null;
-
+      const local = await new Promise(resolve => localStorage.get(['ai_copilot_local_profile'], resolve));
+      const cached = local.ai_copilot_local_profile;
+      if (!token) {
+        if (cached && !payload?.freshOnly) return { success: true, profile: cached, isLocal: true };
+        return { success: false, needsLogin: true, error: 'Open JobFinder and sign in to sync your profile.' };
+      }
       try {
-        const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-        let data = null;
-        try {
-          data = await apiFetch('/api/extension/profile', { headers }, apiBase);
-        } catch (_) {
-          if (token) {
-            try {
-              data = await apiFetch('/api/profile', { headers }, apiBase);
-              if (data && (data.profile || data.userId || data._id)) {
-                data = { success: true, profile: data.profile || data };
-              }
-            } catch (_) {}
-          }
+        const profile = await readCloudProfile(token, apiBase, payload?.freshOnly);
+        const current = await getStoredSettings();
+        if (current.token !== token || current.apiBase !== apiBase) {
+          return { success: false, error: 'The active account changed. Sync again.' };
         }
-
-        if (data?.success && data.profile) {
-          const merged = { ...data.profile };
-          if (localProfile) {
-            for (const [k, v] of Object.entries(localProfile)) {
-              if (v !== undefined && v !== null && v !== '') {
-                merged[k] = v;
-              }
-            }
-          }
-          chrome.storage.local.set({ ai_copilot_local_profile: merged });
-          return { success: true, profile: merged };
-        }
-
-        return {
-          success: true,
-          profile: localProfile || getDefaultProfileTemplate(),
-          isLocal: true
-        };
-      } catch (err) {
-        return {
-          success: true,
-          profile: localProfile || getDefaultProfileTemplate(),
-          isLocal: true
-        };
+        if (cached?.atsPassword) profile.atsPassword = cached.atsPassword;
+        localStorage.set({ ai_copilot_local_profile: profile });
+        return { success: true, profile };
+      } catch (error) {
+        if (error.status === 401) return { success: false, needsLogin: true, error: 'Your session expired. Sign in to JobFinder and sync again.' };
+        if (error.status === 403) return { success: false, error: error.message };
+        if (cached && !payload?.freshOnly) return { success: true, profile: cached, isLocal: true };
+        return { success: false, error: error.name === 'AbortError' || error instanceof TypeError
+          ? 'Could not reach the profile server. Try syncing again.' : error.message };
       }
     }
 
     case 'UPDATE_PROFILE': {
-      const current = await new Promise(r => chrome.storage.local.get(['ai_copilot_local_profile'], r));
+      const current = await new Promise(r => localStorage.get(['ai_copilot_local_profile'], r));
       const updated = { ...(current.ai_copilot_local_profile || {}), ...(payload || {}) };
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_local_profile: updated }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_local_profile: updated }, r));
 
       let serverSynced = false;
       if (token) {
@@ -303,9 +371,9 @@ async function handleRequest(request, sender) {
       });
 
       // Return local cache first (sanitized)
-      const localData = await new Promise(r => chrome.storage.local.get(['ai_copilot_brain_rules'], r));
+      const localData = await new Promise(r => localStorage.get(['ai_copilot_brain_rules'], r));
       let localRules = sanitizeBrainRules(localData.ai_copilot_brain_rules);
-      chrome.storage.local.set({ ai_copilot_brain_rules: localRules });
+      localStorage.set({ ai_copilot_brain_rules: localRules });
 
       if (!token) {
         return { success: true, learnedRules: localRules };
@@ -323,7 +391,7 @@ async function handleRequest(request, sender) {
             }
           });
           const cleanMerged = sanitizeBrainRules(merged);
-          chrome.storage.local.set({ ai_copilot_brain_rules: cleanMerged });
+          localStorage.set({ ai_copilot_brain_rules: cleanMerged });
           return { success: true, learnedRules: cleanMerged };
         }
         return { success: true, learnedRules: localRules };
@@ -356,7 +424,7 @@ async function handleRequest(request, sender) {
         return { success: false, error: 'Dynamic screening questions are not stored as static brain rules' };
       }
 
-      const localData = await new Promise(r => chrome.storage.local.get(['ai_copilot_brain_rules'], r));
+      const localData = await new Promise(r => localStorage.get(['ai_copilot_brain_rules'], r));
       const sanitize = (arr) => (arr || []).filter(r => {
         const k = (r.fieldKey || '').toLowerCase().trim();
         const v = (r.value || '').trim();
@@ -375,7 +443,7 @@ async function handleRequest(request, sender) {
       } else {
         rules.push({ fieldKey, domain, value, updatedAt: new Date().toISOString() });
       }
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_brain_rules: rules }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_brain_rules: rules }, r));
 
       if (token) {
         try {
@@ -396,11 +464,11 @@ async function handleRequest(request, sender) {
       const fieldKey = (payload?.fieldKey || '').toLowerCase().trim();
       const domain = (payload?.domain || '*').toLowerCase().trim();
 
-      const localData = await new Promise(r => chrome.storage.local.get(['ai_copilot_brain_rules'], r));
+      const localData = await new Promise(r => localStorage.get(['ai_copilot_brain_rules'], r));
       const rules = (localData.ai_copilot_brain_rules || []).filter(
         r => !(r.fieldKey.toLowerCase() === fieldKey && (domain === '*' || r.domain.toLowerCase() === domain))
       );
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_brain_rules: rules }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_brain_rules: rules }, r));
 
       if (token) {
         try {
@@ -418,7 +486,7 @@ async function handleRequest(request, sender) {
     }
 
     case 'CLEAR_BRAIN_RULES': {
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_brain_rules: [] }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_brain_rules: [] }, r));
       if (token) {
         try {
           await apiFetch('/api/extension/brain', {
@@ -436,7 +504,7 @@ async function handleRequest(request, sender) {
 
     case 'GENERATE_ANSWER': {
       // Build the prompt from local profile (used by all fallbacks)
-      const localData = await new Promise(r => chrome.storage.local.get(['ai_copilot_local_profile'], r));
+      const localData = await new Promise(r => localStorage.get(['ai_copilot_local_profile'], r));
       const profile = localData.ai_copilot_local_profile || {};
       const topSkills = (profile.skills || []).slice(0, 8).join(', ');
       const repos = (profile.githubInsights?.repos || profile.topRepos || [])
@@ -824,13 +892,13 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
       }
 
       // TIER 2 & 3: Fallback using user-configured or dynamically retrieved keys from storage
-      let storageData = await new Promise(r => chrome.storage.local.get(['ai_copilot_api_keys', 'groq_api_key', 'gemini_api_key'], r));
+      let storageData = await new Promise(r => localStorage.get(['ai_copilot_api_keys', 'groq_api_key', 'gemini_api_key'], r));
       let apiKeys = storageData.ai_copilot_api_keys || {};
       let groqKey = storageData.groq_api_key || '';
       let geminiKey = storageData.gemini_api_key || '';
 
       // Server credentials are never downloaded or used by the extension.
-      await new Promise(resolve => chrome.storage.local.remove('ai_copilot_api_keys', resolve));
+      await new Promise(resolve => localStorage.remove('ai_copilot_api_keys', resolve));
 
       // TIER 2: Direct Groq API (fast, free, high quality)
       if (groqKey) {
@@ -942,46 +1010,13 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
     case 'SAVE_TOKEN': {
       const newToken = payload?.token ? payload.token.trim() : null;
       await new Promise((resolve) => {
-        chrome.storage.local.set({ ai_job_token: newToken }, resolve);
+        localStorage.set({ ai_job_token: newToken }, resolve);
       });
-      return { success: true, token: newToken };
+      return { success: true };
     }
 
-    case 'AUTO_SYNC_TOKEN': {
-      try {
-        const allowedPatterns = [
-          'http://localhost:5173/*',
-          'http://127.0.0.1:5173/*',
-          'https://ai-job-finder-alpha.vercel.app/*',
-          'https://*.vercel.app/*'
-        ];
-        const tabs = await chrome.tabs.query({ url: allowedPatterns });
-        if (!tabs || tabs.length === 0) {
-          return {
-            success: false,
-            error: 'AI Job Finder is not open. Please open either http://localhost:5173 or https://ai-job-finder-alpha.vercel.app in a browser tab and log in.'
-          };
-        }
-
-        const targetTab = tabs[0];
-        const results = await chrome.scripting.executeScript({
-          target: { tabId: targetTab.id },
-          func: () => localStorage.getItem('token') || sessionStorage.getItem('token')
-        });
-
-        const foundToken = results?.[0]?.result;
-        if (foundToken) {
-          await new Promise((resolve) => {
-            chrome.storage.local.set({ ai_job_token: foundToken }, resolve);
-          });
-          return { success: true, token: foundToken, message: 'Successfully synced token from AI Job Finder!' };
-        } else {
-          return { success: false, error: 'No active login token found in web app tab. Please log in first.' };
-        }
-      } catch (err) {
-        return { success: false, error: 'Auto-sync failed: ' + err.message };
-      }
-    }
+    case 'AUTO_SYNC_TOKEN':
+      return syncDashboardSession(Boolean(payload?.activeOnly));
 
     case 'TRIGGER_AUTOFILL_ACTIVE_TAB': {
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -996,11 +1031,11 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
         try {
           await chrome.scripting.executeScript({
             target: { tabId: activeTab.id, allFrames: true },
-            files: ['content.js']
+            files: ["scripts/workflowCore.js", "scripts/domUtils.js", "scripts/coverLetterTemplate.js", "scripts/formAutofill.js", "scripts/questionsHandler.js", "scripts/atsOutreach.js", "scripts/applicationCopilot.js", "scripts/sidebarUi.js", "content.js"]
           });
           await chrome.scripting.insertCSS({
             target: { tabId: activeTab.id, allFrames: true },
-            files: ['content.css']
+            files: ['content.css', 'copilot.css']
           });
           await new Promise(r => setTimeout(r, 250));
           const retryResponse = await chrome.tabs.sendMessage(activeTab.id, { action: 'DO_AUTOFILL' });
@@ -1013,7 +1048,7 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
 
     case 'GET_CV_DATA': {
       // 1. Return locally cached CV data if available
-      const local = await new Promise(r => chrome.storage.local.get(['ai_copilot_resume_data'], r));
+      const local = await new Promise(r => localStorage.get(['ai_copilot_resume_data'], r));
       if (local?.ai_copilot_resume_data?.hasResumePdf) {
         return { success: true, resumeData: local.ai_copilot_resume_data };
       }
@@ -1025,7 +1060,7 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
             headers: { 'Authorization': `Bearer ${token}` }
           }, apiBase);
           if (data?.success && data.hasResumePdf) {
-            chrome.storage.local.set({ ai_copilot_resume_data: data });
+            localStorage.set({ ai_copilot_resume_data: data });
             return { success: true, resumeData: data };
           }
         } catch (_) { }
@@ -1043,31 +1078,16 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
           headers: { 'Authorization': `Bearer ${token}` }
         }, apiBase);
 
-        if (!data?.success || !data.hasResumePdf) {
-          return { success: false, error: 'No resume PDF found in your AI Job Finder web account. Please upload one first!' };
+        if (!data?.success) return { success: false, error: 'Could not retrieve your resume.' };
+        if (!data.hasResumePdf) {
+          const local = await new Promise(resolve => localStorage.get(['ai_copilot_resume_data'], resolve));
+          const uploaded = local.ai_copilot_resume_data;
+          if (uploaded?.uploadedAt) return { success: true, resumeData: uploaded, isLocal: true };
+          await new Promise(resolve => localStorage.remove('ai_copilot_resume_data', resolve));
+          return { success: true, resumeData: { hasResumePdf: false } };
         }
-
-        // Cache resume data locally for fast offline access & 1-click ATS attachment
-        await new Promise(r => chrome.storage.local.set({ ai_copilot_resume_data: data }, r));
-
-        // Also merge parsed skills, workExperience, and education into the local profile
-        const localProf = await new Promise(r => chrome.storage.local.get(['ai_copilot_local_profile'], r));
-        const updatedProf = {
-          ...(localProf.ai_copilot_local_profile || {}),
-          hasResumePdf: true,
-          resumeFilename: data.resumeFilename || 'resume.pdf',
-          skills: data.skills || [],
-          workExperience: data.workExperience || [],
-          education: data.education || []
-        };
-        await new Promise(r => chrome.storage.local.set({ ai_copilot_local_profile: updatedProf }, r));
-
-        return {
-          success: true,
-          message: `✓ Synced "${data.resumeFilename || 'Resume'}" from AI Job Finder!`,
-          resumeData: data,
-          profile: updatedProf
-        };
+        await new Promise(resolve => localStorage.set({ ai_copilot_resume_data: data }, resolve));
+        return { success: true, resumeData: data };
       } catch (err) {
         return { success: false, error: 'Failed to sync CV from web: ' + err.message };
       }
@@ -1092,11 +1112,16 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
             body: JSON.stringify({ base64, filename: filename || 'resume.pdf' })
           }, apiBase);
         } catch (uploadErr) {
+          if (/\.docx$/i.test(filename || '')) throw uploadErr;
           console.warn('[Copilot Background] Cloud parse failed, saving locally:', uploadErr.message);
         }
       }
 
+      if (/\.docx$/i.test(filename || '') && (!token || !parsedResponse?.success)) {
+        return { success: false, error: 'Connect your account to save the Word source before tailoring.' };
+      }
       const resumeData = {
+        ...(parsedResponse?.resumeData || {}),
         hasResumePdf: true,
         resumeFilename: filename || 'resume.pdf',
         resumePdfBase64: base64,
@@ -1106,10 +1131,10 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
         uploadedAt: new Date().toISOString()
       };
 
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_resume_data: resumeData }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_resume_data: resumeData }, r));
 
       // Update local profile
-      const localProf = await new Promise(r => chrome.storage.local.get(['ai_copilot_local_profile'], r));
+      const localProf = await new Promise(r => localStorage.get(['ai_copilot_local_profile'], r));
       const updatedProf = {
         ...(localProf.ai_copilot_local_profile || {}),
         hasResumePdf: true,
@@ -1120,7 +1145,7 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
       if (resumeData.workExperience.length > 0) updatedProf.workExperience = resumeData.workExperience;
       if (resumeData.education.length > 0) updatedProf.education = resumeData.education;
 
-      await new Promise(r => chrome.storage.local.set({ ai_copilot_local_profile: updatedProf }, r));
+      await new Promise(r => localStorage.set({ ai_copilot_local_profile: updatedProf }, r));
 
       return {
         success: true,
@@ -1224,9 +1249,7 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
         const cComp = company || 'your engineering team';
         const cRole = role || 'Full-Stack Software Engineer';
         const phone = (profile?.phone || '').trim();
-        const baseUrl = 'https://ai-job-finder-7dr8.onrender.com';
-        const clickId = Date.now().toString() + Math.random().toString().substring(2, 6);
-        const trackClick = (url) => url ? `${baseUrl}/api/track-click/${clickId}?url=${encodeURIComponent(url.trim())}` : '';
+        const trackClick = directEmailUrl;
 
         const links = [];
         if (profile?.linkedin) links.push(`[LinkedIn](${trackClick(profile.linkedin)})`);
@@ -1302,7 +1325,7 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
       if (!newBase) {
         return { success: false, error: 'Server URL cannot be empty' };
       }
-      await new Promise(r => chrome.storage.local.set({ ai_job_api_base: newBase }, r));
+      await new Promise(r => localStorage.set({ ai_job_api_base: newBase }, r));
       return { success: true, apiBase: newBase, message: `✓ API Server URL updated to ${newBase}` };
     }
 
@@ -1310,3 +1333,12 @@ ${intentGuidance ? intentGuidance + '\n\n' : ''}CRITICAL RULES — READ CAREFULL
       return { success: false, error: 'Unknown action: ' + action };
   }
 }
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: 'capture-job', title: 'Capture this job in JobFinder', contexts: ['page', 'selection'] });
+});
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== 'capture-job' || !tab?.id) return;
+  try { await chrome.tabs.sendMessage(tab.id, { action: 'CAPTURE_CURRENT_JOB' }); }
+  catch { /* Restricted pages cannot host an application copilot. */ }
+});

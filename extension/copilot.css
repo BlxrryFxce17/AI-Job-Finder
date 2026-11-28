@@ -1,0 +1,213 @@
+/* Reference palette: Rezifi's public cream, forest green and ink. */
+#ai-copilot-sidebar {
+  --cp-paper: #f5f1e8; --cp-green: #1b4d3e; --cp-ink: #1a1d1e; --cp-muted: #657268; --cp-line: #d9ded5;
+  background: var(--cp-paper) !important; color: var(--cp-ink) !important;
+  font-family: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  width: min(var(--ai-copilot-sidebar-width, 400px), 100vw) !important;
+  border-left: 1px solid var(--cp-line) !important; box-shadow: -8px 0 30px #1b4d3e0d !important;
+}
+#ai-copilot-sidebar *, #ai-copilot-sidebar *::before, #ai-copilot-sidebar *::after { box-sizing: border-box !important; }
+#ai-copilot-sidebar button, #ai-copilot-sidebar input, #ai-copilot-sidebar textarea, #ai-copilot-sidebar select { font: inherit !important; }
+#ai-copilot-sidebar button { cursor: pointer !important; }
+#ai-copilot-sidebar button:disabled { opacity: .5 !important; cursor: wait !important; }
+#ai-copilot-sidebar :focus-visible { outline: 2px solid var(--cp-green) !important; outline-offset: 3px !important; }
+#ai-copilot-sidebar .ai-sb-body [hidden] { display: none !important; }
+#ai-copilot-sidebar .ai-sb-header { background: var(--cp-paper) !important; padding: 20px 22px 16px !important; border-bottom: 0 !important; }
+#ai-copilot-sidebar .ai-sb-title { font-size: 19px !important; color: var(--cp-green) !important; letter-spacing: -.7px !important; }
+#ai-copilot-sidebar .ai-sb-logo { background: var(--cp-green) !important; color: white !important; border-radius: 4px !important; box-shadow: none !important; width: 31px !important; height: 31px !important; font-size: 21px !important; font-weight: 700 !important; }
+#ai-copilot-sidebar .copilot-tagline { font-size: 10px !important; color: var(--cp-muted) !important; margin-top: 2px !important; }
+#ai-copilot-sidebar .ai-sb-head-btn { background: transparent !important; color: var(--cp-green) !important; border: 1px solid var(--cp-line) !important; border-radius: 50% !important; }
+#ai-copilot-sidebar .ai-sb-tabs { padding: 0 22px !important; gap: 18px !important; background: var(--cp-paper) !important; border-bottom: 1px solid var(--cp-line) !important; }
+#ai-copilot-sidebar .ai-sb-tab-btn { background: transparent !important; border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important; color: var(--cp-muted) !important; padding: 11px 0 !important; font-size: 12px !important; box-shadow: none !important; }
+#ai-copilot-sidebar .ai-sb-tab-btn.active { color: var(--cp-green) !important; border-bottom-color: var(--cp-green) !important; }
+#ai-copilot-sidebar .ai-sb-body { padding: 0 22px 22px !important; background: var(--cp-paper) !important; }
+#ai-copilot-sidebar .copilot-intro { padding: 26px 0 24px !important; }
+#ai-copilot-sidebar .copilot-live { color: var(--cp-green) !important; font-size: 11px !important; display: flex !important; align-items: center !important; gap: 7px !important; }
+#ai-copilot-sidebar .copilot-live::before { content: '' !important; width: 6px !important; height: 6px !important; background: #15803d !important; border-radius: 50% !important; }
+#ai-copilot-sidebar .copilot-intro h1 { color: var(--cp-green) !important; font-size: 31px !important; font-weight: 500 !important; letter-spacing: -1.4px !important; line-height: 1.12 !important; margin: 12px 0 !important; }
+#ai-copilot-sidebar .copilot-intro p { font-size: 12px !important; color: var(--cp-muted) !important; margin: 0 !important; }
+#ai-copilot-sidebar .copilot-job, #ai-copilot-sidebar .copilot-resume, #ai-copilot-sidebar .copilot-fill { padding: 19px 0 !important; border-top: 1px solid var(--cp-line) !important; }
+#ai-copilot-sidebar .copilot-section-line { display: flex !important; justify-content: space-between !important; gap: 12px !important; align-items: center !important; margin-bottom: 10px !important; font-size: 11px !important; color: var(--cp-muted) !important; }
+#ai-copilot-sidebar h2 { font-size: 14px !important; font-weight: 600 !important; margin: 0 !important; color: var(--cp-ink) !important; }
+#ai-copilot-sidebar #copilot-job-title { font-size: 19px !important; line-height: 1.35 !important; letter-spacing: -.4px !important; }
+#ai-copilot-sidebar #copilot-captured { color: var(--cp-green) !important; }
+#ai-copilot-sidebar #copilot-job-company { margin: 6px 0 14px !important; color: var(--cp-muted) !important; font-size: 12px !important; }
+#ai-copilot-sidebar .copilot-primary, #ai-copilot-sidebar .copilot-outline { display: flex !important; align-items: center !important; justify-content: center !important; gap: 8px !important; width: 100% !important; padding: 11px 12px !important; min-height: 40px !important; border: 1px solid var(--cp-green) !important; border-radius: 4px !important; box-shadow: none !important; font-size: 12px !important; font-weight: 600 !important; }
+#ai-copilot-sidebar .copilot-primary { background: var(--cp-green) !important; color: #fff !important; }
+#ai-copilot-sidebar .copilot-primary:hover { background: #123d30 !important; }
+#ai-copilot-sidebar .copilot-outline { color: var(--cp-green) !important; background: transparent !important; }
+#ai-copilot-sidebar .copilot-outline:hover { background: #e9eee5 !important; }
+#ai-copilot-sidebar .copilot-link { border: 0 !important; background: none !important; color: var(--cp-green) !important; font-size: 11px !important; padding: 5px 0 !important; text-decoration: underline !important; text-underline-offset: 3px !important; }
+#ai-copilot-sidebar .copilot-file { display: flex !important; align-items: center !important; gap: 12px !important; padding: 12px 0 !important; min-width: 0 !important; }
+#ai-copilot-sidebar .copilot-file > div { min-width: 0 !important; }
+#ai-copilot-sidebar .copilot-file strong { font-size: 12px !important; overflow-wrap: anywhere !important; }
+#ai-copilot-sidebar .copilot-file p { font-size: 10px !important; color: var(--cp-muted) !important; margin: 4px 0 0 !important; }
+#ai-copilot-sidebar .copilot-file-icon { padding: 12px 6px !important; border: 1px solid #b9cbbd !important; color: var(--cp-green) !important; font-size: 9px !important; background: #e7eee4 !important; }
+#ai-copilot-sidebar .copilot-resume-actions { display: flex !important; gap: 10px !important; flex-wrap: wrap !important; align-items: center !important; }
+#ai-copilot-sidebar .copilot-resume-actions .copilot-outline { flex: 1 !important; width: auto !important; }
+#ai-copilot-sidebar details { font-size: 11px !important; margin-top: 14px !important; color: var(--cp-muted) !important; }
+#ai-copilot-sidebar summary { cursor: pointer !important; padding: 5px 0 !important; }
+#ai-copilot-sidebar .copilot-version { width: 100% !important; text-align: left !important; color: var(--cp-green) !important; border: 1px solid var(--cp-line) !important; background: #fff !important; padding: 9px !important; font-size: 10px !important; margin-top: 5px !important; overflow-wrap: anywhere !important; }
+#ai-copilot-sidebar #copilot-resume-preview p { font-size: 11px !important; color: var(--cp-muted) !important; line-height: 1.6 !important; }
+#ai-copilot-sidebar #copilot-resume-lines { max-height: 240px !important; overflow: auto !important; margin: 10px 0 !important; }
+#ai-copilot-sidebar #copilot-resume-lines label { display: flex !important; gap: 8px !important; align-items: start !important; padding: 10px 0 !important; border-top: 1px solid var(--cp-line) !important; font-size: 11px !important; line-height: 1.55 !important; }
+#ai-copilot-sidebar input[type=checkbox] { accent-color: var(--cp-green) !important; }
+#ai-copilot-sidebar #ai-status-text { color: var(--cp-muted) !important; font-size: 11px !important; }
+#ai-copilot-sidebar .ai-progress-track { height: 4px !important; background: #dde4d9 !important; border-radius: 0 !important; margin: 12px 0 16px !important; }
+#ai-copilot-sidebar .ai-progress-fill { background: var(--cp-green) !important; border-radius: 0 !important; box-shadow: none !important; }
+#ai-copilot-sidebar .copilot-percent { color: var(--cp-green) !important; font-size: 12px !important; }
+#ai-copilot-sidebar .copilot-step { display: flex !important; justify-content: space-between !important; gap: 8px !important; color: var(--cp-muted) !important; font-size: 10px !important; padding: 15px 0 4px !important; }
+#ai-copilot-sidebar .ai-checklist-container { max-height: 230px !important; overflow-y: auto !important; margin: 10px 0 !important; }
+#ai-copilot-sidebar .ai-checklist-item { background: transparent !important; border: 0 !important; border-bottom: 1px solid var(--cp-line) !important; border-radius: 0 !important; color: var(--cp-ink) !important; font-size: 11px !important; }
+#ai-copilot-sidebar .ai-check-icon-filled { color: #15803d !important; }
+#ai-copilot-sidebar .copilot-hint { color: var(--cp-muted) !important; font-size: 10px !important; line-height: 1.5 !important; margin: 9px 0 0 !important; }
+#ai-copilot-sidebar .copilot-message { color: var(--cp-green) !important; font-size: 12px !important; line-height: 1.5 !important; overflow-wrap: anywhere !important; }
+#ai-copilot-sidebar .ai-sb-card, #ai-copilot-sidebar .ai-cv-card { background: #fff !important; border: 1px solid var(--cp-line) !important; box-shadow: none !important; }
+#ai-copilot-sidebar .ai-sb-card-title, #ai-copilot-sidebar .ai-sb-label { color: var(--cp-green) !important; }
+#ai-copilot-sidebar input:not([type=checkbox]), #ai-copilot-sidebar select, #ai-copilot-sidebar textarea { color: var(--cp-ink) !important; background: #fff !important; border-color: #bac7b8 !important; }
+#ai-copilot-sidebar .ai-sb-btn-primary { background: var(--cp-green) !important; color: #fff !important; box-shadow: none !important; }
+#ai-copilot-sidebar .ai-sb-btn-secondary { color: var(--cp-green) !important; border-color: #bac7b8 !important; background: #fff !important; }
+#ai-copilot-dock-tab { background: #1b4d3e !important; color: #fff !important; box-shadow: none !important; border-color: #1b4d3e !important; }
+@media (max-width: 600px) { html.ai-copilot-sidebar-open { width: 100% !important; margin-right: 0 !important; } #ai-copilot-sidebar .ai-sb-body { padding-left: 18px !important; padding-right: 18px !important; } }
+@media (prefers-reduced-motion: reduce) { #ai-copilot-sidebar *, #ai-copilot-dock-tab { transition: none !important; animation: none !important; } }
+
+#ai-copilot-sidebar .ai-checklist-label { color: var(--cp-ink) !important; }
+#ai-copilot-sidebar .ai-checklist-item.completed .ai-checklist-label { color: var(--cp-green) !important; }
+#ai-copilot-sidebar .ai-sb-btn, #ai-copilot-sidebar .ai-sb-head-btn { color: var(--cp-green) !important; border: 1px solid var(--cp-line) !important; background: #fff !important; }
+#ai-copilot-sidebar #ai-sb-close-btn { width: 30px !important; height: 30px !important; display: flex !important; align-items: center !important; justify-content: center !important; font-size: 20px !important; }
+#ai-copilot-sidebar .ai-sb-card [style*="color: #f8fafc"], #ai-copilot-sidebar .ai-sb-card [style*="color: #e2e8f0"] { color: var(--cp-ink) !important; }
+#ai-copilot-sidebar .ai-sb-card [style*="color: #94a3b8"], #ai-copilot-sidebar .ai-cv-card [style*="color: #94a3b8"] { color: var(--cp-muted) !important; }
+#ai-copilot-sidebar #tab-profile input:not([type=checkbox]), #ai-copilot-sidebar #tab-profile select,
+#ai-copilot-sidebar #tab-match input, #ai-copilot-sidebar #tab-match textarea,
+#ai-copilot-sidebar #tab-cover-letter textarea {
+  color: var(--cp-ink) !important; background: #fff !important; border: 1px solid #bac7b8 !important;
+}
+#ai-copilot-sidebar #ai-cv-file-input { display: none !important; }
+#ai-copilot-sidebar .ai-cv-file-info, #ai-copilot-sidebar .ai-profile-sync-banner { background: #e8eee4 !important; border-color: #c4d1c0 !important; color: var(--cp-muted) !important; }
+#ai-copilot-sidebar .ai-cv-filename, #ai-copilot-sidebar .ai-cv-header { color: var(--cp-green) !important; }
+#ai-copilot-sidebar .ai-cv-meta { color: var(--cp-muted) !important; }
+#ai-copilot-sidebar .ai-cv-btn { background: #fff !important; border: 1px solid #bac7b8 !important; color: var(--cp-green) !important; padding: 9px !important; border-radius: 4px !important; }
+#ai-copilot-sidebar .ai-skill-chip { background: #e8eee4 !important; border-color: #c4d1c0 !important; color: var(--cp-green) !important; }
+@media (max-width: 600px) { #ai-copilot-sidebar { width: 100vw !important; min-width: 0 !important; max-width: 100vw !important; } }
+#ai-copilot-sidebar .copilot-version-row { display: flex !important; align-items: center !important; gap: 8px !important; }
+#ai-copilot-sidebar .copilot-version-row .copilot-version { min-width: 0 !important; flex: 1 !important; }
+
+/* Shared surfaces and actions across the four sidebar tabs. */
+#ai-copilot-sidebar {
+  --cp-soft: #edf3ed;
+  --cp-warning: #795012;
+  --cp-warning-bg: #fff4d9;
+  --cp-danger: #982e28;
+  color-scheme: light;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter) {
+  padding-top: 14px !important;
+}
+#ai-copilot-sidebar :is(.ai-sb-card, .ai-cv-card, .ai-settings-card, .ai-qa-card) {
+  background: #fff !important;
+  border: 1px solid var(--cp-line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+#ai-copilot-sidebar :is(.ai-job-context-bar, .ai-ats-gauge-container, .ai-advice-card, .ai-exp-card, .ai-edu-card) {
+  background: var(--cp-soft) !important;
+  border: 1px solid var(--cp-line) !important;
+  box-shadow: none !important;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter, #tab-autofill) :is(.ai-sb-btn, .ai-cv-btn) {
+  color: var(--cp-green) !important;
+  background: #fff !important;
+  border: 1px solid #9eb3a4 !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  min-height: 34px !important;
+  font-weight: 600 !important;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter, #tab-autofill) :is(.ai-sb-btn, .ai-cv-btn):enabled:hover {
+  background: var(--cp-soft) !important;
+  color: var(--cp-green) !important;
+  transform: none !important;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter) :is(button.ai-sb-btn-primary, button.ai-cv-btn-sync) {
+  color: white !important;
+  background: var(--cp-green) !important;
+  border-color: var(--cp-green) !important;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter) :is(button.ai-sb-btn-primary, button.ai-cv-btn-sync):enabled:hover {
+  color: white !important;
+  background: #123d30 !important;
+}
+#ai-copilot-sidebar :is(#tab-match, #tab-profile, #tab-cover-letter) :is(.ai-sb-input, .ai-sb-textarea) {
+  background: #fff !important;
+  color: var(--cp-ink) !important;
+  border: 1px solid #aebeb1 !important;
+  box-shadow: none !important;
+  min-width: 0 !important;
+}
+#ai-copilot-sidebar :is(input, textarea)::placeholder { color: var(--cp-muted) !important; opacity: 1; }
+#ai-copilot-sidebar :is(.ai-kw-matched, .ai-score-badge, .ai-cv-badge.synced, .ai-qa-status-pill.filled, #ai-letter-persona-badge, #ai-email-source-badge) {
+  color: var(--cp-green) !important;
+  border-color: #bfd1c1 !important;
+  background: var(--cp-soft) !important;
+}
+#ai-copilot-sidebar :is(.ai-kw-missing, .ai-cv-badge.missing, .ai-qa-status-pill.empty) {
+  color: var(--cp-warning) !important;
+  background: var(--cp-warning-bg) !important;
+  border-color: #decda3 !important;
+}
+#ai-copilot-sidebar #ai-ats-score-circle {
+  background: #fff !important;
+  box-shadow: none !important;
+}
+#ai-copilot-sidebar :is(#ai-ats-score-num, #ai-ats-advice-text, .ai-exp-title, .ai-edu-title, .ai-qa-question-title) { color: var(--cp-ink) !important; }
+#ai-copilot-sidebar :is(.ai-ats-score-label, .ai-edu-dates, .ai-exp-dates, .ai-exp-desc, .ai-empty-hint, .ai-cv-meta) { color: var(--cp-muted) !important; }
+#ai-copilot-sidebar :is(.ai-exp-company, .ai-edu-school, .ai-skill-chip-del, .ai-advice-card > :first-child) { color: var(--cp-green) !important; }
+#ai-copilot-sidebar .ai-sb-form-row > div { min-width: 0; }
+#ai-copilot-sidebar .ai-cv-card::before { background: var(--cp-green) !important; }
+
+#ai-copilot-sidebar .copilot-job-identity { padding: 12px 0; border-bottom: 1px solid var(--cp-line); }
+#ai-copilot-sidebar .copilot-job-identity .ai-sb-label { margin-top: 8px; }
+#ai-copilot-sidebar #ai-job-identity-status { font-size: 11px; line-height: 1.5; color: var(--cp-muted); }
+#ai-copilot-sidebar #ai-job-company,
+#ai-copilot-sidebar #ai-job-role {
+  width: 100% !important;
+  background: white !important;
+  color: var(--cp-ink) !important;
+  border: 1px solid #aebeb1 !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+#ai-copilot-sidebar .copilot-upload-label { display: block; font-size: 11px; color: var(--cp-green); margin: 8px 0 14px; }
+#ai-copilot-sidebar #copilot-docx-upload { width: 100%; margin-top: 8px; font-size: 11px !important; }
+#ai-copilot-sidebar .copilot-paragraph { padding: 12px 0; border-bottom: 1px solid var(--cp-line); }
+#ai-copilot-sidebar .copilot-paragraph p { white-space: pre-wrap; font-size: 11px; line-height: 1.5; color: var(--cp-muted); }
+#ai-copilot-sidebar .copilot-paragraph textarea { width: 100% !important; min-height: 75px; padding: 9px !important; border: 1px solid #aebeb1 !important; border-radius: 4px; resize: vertical; }
+#ai-copilot-sidebar #copilot-resume-lines:has(textarea) { max-height: 420px !important; }
+
+/* Keep the sidebar readable inside employer pages with their own form styles. */
+#ai-copilot-sidebar { height: 100dvh !important; max-height: 100dvh !important; overflow: hidden !important; }
+#ai-copilot-sidebar .ai-sb-body { min-height: 0 !important; overflow-x: hidden !important; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #b9cbbd transparent; }
+#ai-copilot-sidebar .ai-sb-body::-webkit-scrollbar-thumb { background: #b9cbbd !important; }
+#ai-copilot-sidebar .ai-sb-tabs { height: auto !important; min-height: 42px !important; }
+#ai-copilot-sidebar .ai-checklist-container { max-height: none !important; overflow: visible !important; padding-right: 0 !important; gap: 0 !important; }
+#ai-copilot-sidebar .ai-checklist-item { align-items: flex-start !important; padding: 10px 0 !important; gap: 10px !important; min-width: 0 !important; }
+#ai-copilot-sidebar .ai-checklist-item:hover { transform: none !important; background: var(--cp-soft) !important; }
+#ai-copilot-sidebar .ai-checklist-label { min-width: 0 !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere !important; line-height: 1.55 !important; font-size: 12px !important; }
+#ai-copilot-sidebar .ai-check-icon-filled { background: var(--cp-soft) !important; color: var(--cp-green) !important; border: 1px solid #b9cbbd !important; box-shadow: none !important; }
+#ai-copilot-sidebar :is(.ai-check-icon-filled, .ai-check-icon-pending, .ai-check-icon-active) { margin-top: 2px !important; flex-shrink: 0 !important; }
+#ai-copilot-sidebar .copilot-questions { min-height: 0 !important; margin: 16px 0 0 !important; padding: 14px 0 0 !important; border-top: 1px solid var(--cp-line) !important; }
+#ai-copilot-sidebar .copilot-questions summary { display: flex !important; align-items: center !important; gap: 8px !important; padding: 0 0 12px !important; min-height: 32px !important; font-size: 12px !important; color: var(--cp-green) !important; }
+#ai-copilot-sidebar .copilot-questions summary::before { content: '›'; font-size: 18px; }
+#ai-copilot-sidebar .copilot-questions[open] summary::before { transform: rotate(90deg); }
+#ai-copilot-sidebar #ai-qa-count-badge { margin-left: auto !important; padding: 2px 7px !important; border-radius: 4px !important; background: var(--cp-soft) !important; color: var(--cp-green) !important; }
+#ai-copilot-sidebar .ai-qa-question-header { min-width: 0 !important; flex-wrap: wrap !important; }
+#ai-copilot-sidebar .ai-qa-question-title { min-width: 180px !important; white-space: normal !important; overflow-wrap: anywhere !important; line-height: 1.55 !important; }
+#ai-copilot-sidebar .ai-qa-question-title > span:first-child { color: var(--cp-green) !important; }
+#ai-copilot-sidebar #tab-autofill .ai-qa-gen-btn { height: auto !important; min-height: 38px !important; white-space: normal !important; padding: 9px 12px !important; line-height: 1.45 !important; }
+#ai-copilot-sidebar #ai-btn-gen-all-qa { margin-bottom: 12px !important; }
+#ai-copilot-sidebar .copilot-message:empty { display: none !important; }
+#ai-copilot-sidebar .copilot-message:not(:empty) { padding: 10px 12px !important; margin: 14px 0 !important; background: var(--cp-soft) !important; border-radius: 4px !important; }
+
+#ai-copilot-sidebar #ai-btn-gen-all-qa[hidden] { display: none !important; }
+#ai-copilot-sidebar .copilot-questions summary::before { content: '›' !important; }

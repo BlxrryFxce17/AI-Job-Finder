@@ -68,7 +68,7 @@ router.get('/export', async (req, res) => {
   }
   const [profile, blocklist, activity, companyDomains] = await Promise.all([Profile.findOne({ userId }).select('-resumePdf -githubToken').lean(), Blocklist.find({ userId }).lean(), Dispatch.find({ userId }).lean(), require('../models/CompanyDomain').find({ userId }).lean()]);
   res.set('Content-Disposition', 'attachment; filename="my-job-data.json"');
-  res.json({ exportedAt: new Date(), profile, jobs, blocklist, activity, companyDomains });
+  res.json({ exportedAt: new Date(), profile, jobs, blocklist, activity, companyDomains, resumeVersions: await require('../models/ResumeVersion').find({ userId }).lean() });
 });
 router.get('/duplicates', async (req, res) => {
   // Only unsent records with exactly the same application URL are suggested.
@@ -138,7 +138,7 @@ router.delete('/account', async (req, res) => {
   await User.updateOne({ _id: userId }, { $set: { deleting: true, 'controls.paused': true } });
   const active = await Dispatch.exists({ userId, state: 'submitting', updatedAt: { $gt: new Date(Date.now() - 5 * 60_000) } });
   if (active) return res.status(409).json({ error: 'Sending has been stopped. An email is finishing; retry account deletion in five minutes.' });
-  for (const Model of [Job, Profile, Blocklist, ApiUsage, DailyUsage, Dispatch, require('../models/CompanyDomain')]) await Model.deleteMany({ userId });
+  for (const Model of [Job, Profile, Blocklist, ApiUsage, DailyUsage, Dispatch, require('../models/CompanyDomain'), require('../models/ResumeVersion')]) await Model.deleteMany({ userId });
   await User.deleteOne({ _id: userId });
   res.json({ success: true });
 });

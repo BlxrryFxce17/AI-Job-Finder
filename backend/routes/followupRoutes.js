@@ -1,4 +1,4 @@
-const { resumeLink, trackingLink } = require('../utils/signedLinks');
+const { resumeLink } = require('../utils/signedLinks');
 const express = require('express');
 const router = express.Router();
 const Job = require('../models/Job');
@@ -58,13 +58,11 @@ router.post('/send-followup', requireAuth, async (req, res) => {
     }
     if (typeof req.body.draft === 'string' && req.body.draft.trim()) followUp.draft = req.body.draft.trim();
     const baseUrl = process.env.PUBLIC_URL;
-    const trackClick = (url) => trackingLink(baseUrl, req.user.id, job.id, url);
-    const trackingPixel = baseUrl ? `<img src="${trackingLink(baseUrl, req.user.id, job.id)}" width="1" height="1" style="display:none;" />` : '';
 
     const resumeLinkUrl = resumeLink(baseUrl, req.user.id);
     const cleanBody = stripSignOff(cleanDraftEmailText(followUp.draft, profile, job.company, job.role), profile);
     const formattedDraft = formatEmailTextToHtml(cleanBody, resumeLinkUrl);
-    const linksHtml = buildSignatureLinks(profile, trackClick);
+    const linksHtml = buildSignatureLinks(profile);
 
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; font-size: 14px; color: #333; line-height: 1.6;">
@@ -76,7 +74,6 @@ router.post('/send-followup', requireAuth, async (req, res) => {
         ${profile.phone ? `📞 ${profile.phone}<br/>` : ''}
         ${linksHtml}
         <br/>
-        ${trackingPixel}
       </div>
     `;
 

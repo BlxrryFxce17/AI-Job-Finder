@@ -83,6 +83,7 @@
   // while the content script is still alive, calls degrade gracefully to null instead of
   // throwing "Uncaught Error: Extension context invalidated".
   function safeMsg(msg) {
+    const epoch = window.__copilotAccountEpoch || 0;
     return new Promise((resolve) => {
       try {
         if (!isExtensionValid()) {
@@ -91,7 +92,7 @@
         }
         chrome.runtime.sendMessage(msg, (response) => {
           try {
-            if (chrome?.runtime?.lastError) {
+            if (epoch !== (window.__copilotAccountEpoch || 0) || chrome?.runtime?.lastError) {
               // Swallow: context invalidated, message channel closed, etc.
               resolve(null);
             } else {
@@ -451,10 +452,12 @@
     }
 
     // 7. Universal Candidate Form Controls Detection in DOM (Works on ANY site)
-    const hasCvUpload = !!document.querySelector('input[type="file"][name*="resume" i], input[type="file"][id*="resume" i], input[type="file"][data-automation-id*="resume" i], input[type="file"][accept*="pdf" i], input[type="file"][name*="cv" i], input[type="file"][id*="cv" i]');
-    const hasNameField = !!document.querySelector('input[name*="firstname" i], input[id*="firstname" i], input[name*="first_name" i], input[id*="first_name" i], input[data-automation-id*="firstname" i], input[name*="name" i], input[id*="name" i], input[autocomplete*="name" i]');
-    const hasEmailField = !!document.querySelector('input[type="email"], input[name*="email" i], input[id*="email" i]');
-    const hasPhoneField = !!document.querySelector('input[type="tel"], input[name*="phone" i], input[id*="phone" i]');
+    // Ignore our own profile editor when classifying an ordinary page after a manual open.
+    const pageHas = selector => Array.from(document.querySelectorAll(selector)).some(el => !el.closest('#ai-copilot-sidebar'));
+    const hasCvUpload = pageHas('input[type="file"][name*="resume" i], input[type="file"][id*="resume" i], input[type="file"][data-automation-id*="resume" i], input[type="file"][accept*="pdf" i], input[type="file"][name*="cv" i], input[type="file"][id*="cv" i]');
+    const hasNameField = pageHas('input[name*="firstname" i], input[id*="firstname" i], input[name*="first_name" i], input[id*="first_name" i], input[data-automation-id*="firstname" i], input[name*="name" i], input[id*="name" i], input[autocomplete*="name" i]');
+    const hasEmailField = pageHas('input[type="email"], input[name*="email" i], input[id*="email" i]');
+    const hasPhoneField = pageHas('input[type="tel"], input[name*="phone" i], input[id*="phone" i]');
 
     if ((hasNameField && (hasEmailField || hasPhoneField)) || (hasCvUpload && (hasEmailField || hasNameField))) {
       window.__ai_copilot_is_job_portal = true;
@@ -564,179 +567,6 @@
     'applytojob', 'taleo', 'icims', 'myworkdayjobs'
   ];
 
-  function isPortalName(str) {
-    if (!str || typeof str !== 'string') return true;
-    const clean = str.trim().toLowerCase();
-    if (!clean || clean.length < 2 || clean === 'company' || clean === 'hiring company' || clean === 'unknown' || clean === 'applicant') return true;
-    const alphaNum = clean.replace(/[^a-z0-9]/g, '');
-    const hostCore = (window.location.hostname || '').toLowerCase().replace(/^(?:www|jobs?|careers?)\./i, '').split('.')[0];
-    if (hostCore && (alphaNum === hostCore || clean.includes(hostCore))) return true;
-
-    for (const p of JOB_PORTAL_BLACKLIST) {
-      const pClean = p.replace(/[^a-z0-9]/g, '');
-      if (alphaNum === pClean || clean === p) return true;
-      if (alphaNum.length <= pClean.length + 3 && pClean.length <= alphaNum.length + 3 && alphaNum.includes(pClean)) return true;
-    }
-    return false;
-  }
-
-  function extractFromJsonLd() {
-    try {
-      const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-      for (const s of scripts) {
-        try {
-          const raw = s.textContent?.trim();
-          if (!raw) continue;
-          const parsed = JSON.parse(raw);
-          const items = Array.isArray(parsed) ? parsed : (parsed['@graph'] || [parsed]);
-          for (const item of items) {
-            if (!item) continue;
-            const t = (item['@type'] || '').toString();
-            if (t.includes('JobPosting')) {
-              let comp = '';
-              const org = item.hiringOrganization || item.hiringOrganizationName;
-              if (typeof org === 'string') comp = org;
-              else if (org && typeof org === 'object') comp = org.name || org.legalName || '';
-
-              const title = item.title || item.name || '';
-              let desc = item.description || '';
-              if (desc.includes('<')) {
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = desc;
-                desc = tempDiv.innerText || tempDiv.textContent || desc;
-              }
-              const skills = item.skills || item.experienceRequirements || '';
-              return {
-                company: comp?.trim(),
-                role: title?.trim(),
-                description: desc?.trim(),
-                skills: typeof skills === 'string' ? skills : (Array.isArray(skills) ? skills.join(', ') : '')
-              };
-            }
-          }
-        } catch (_) {}
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  function extractFromTitleAndUrl() {
-    const candidates = [
-      decodeURIComponent(window.location.pathname || '').replace(/^\/+|\/+$/g, '').replace(/[-_]/g, ' '),
-      document.title || ''
-    ];
-
-    for (const text of candidates) {
-      if (!text || text.length < 5) continue;
-
-      // Pattern 1: Role at Company (e.g. "Software Fullstack Developer Intern at GreedyGame")
-      const atMatch = text.match(/^(?:.*?\/\s*)?(.*?)\s+(?:at|@|with)\s+([A-Za-z0-9\s&.,'-]+?)(?:\s*[-–—|•·]|\s*$|\s*\(|\s*\[|\s*\d{4})/i);
-      if (atMatch && atMatch[1] && atMatch[2]) {
-        const potentialRole = atMatch[1].replace(/^(?:careers?|jobs?|openings?)\s*[-–—|•·:]\s*/i, '').trim();
-        const potentialComp = atMatch[2].trim();
-        if (!isPortalName(potentialComp) && potentialRole.length > 2) {
-          return { role: potentialRole, company: potentialComp };
-        }
-      }
-
-      // Pattern 2: Company is hiring Role (e.g. "GreedyGame is hiring Software Fullstack Developer Intern")
-      const hiringMatch = text.match(/^([A-Za-z0-9\s&.,'-]+?)\s+(?:is\s+hiring|hiring\s+for)\s+(?:a\s+|an\s+)?(.*?)(?:\s*[-–—|•·]|\s*$)/i);
-      if (hiringMatch && hiringMatch[1] && hiringMatch[2]) {
-        const potentialComp = hiringMatch[1].trim();
-        const potentialRole = hiringMatch[2].trim();
-        if (!isPortalName(potentialComp) && potentialRole.length > 2) {
-          return { role: potentialRole, company: potentialComp };
-        }
-      }
-
-      // Pattern 3: Delimited by - | • – —
-      const parts = text.split(/\s*[-–—|•·]\s*/).map(p => p.trim()).filter(Boolean);
-      if (parts.length >= 2) {
-        const isPart0Role = /developer|engineer|intern|designer|manager|architect|lead|analyst|specialist|consultant|fullstack|frontend|backend/i.test(parts[0]);
-        const isPart1Role = /developer|engineer|intern|designer|manager|architect|lead|analyst|specialist|consultant|fullstack|frontend|backend/i.test(parts[1]);
-
-        if (isPart0Role && !isPortalName(parts[1])) {
-          return { role: parts[0], company: parts[1].replace(/careers?|jobs?/i, '').trim() };
-        } else if (isPart1Role && !isPortalName(parts[0])) {
-          return { role: parts[1], company: parts[0].replace(/careers?|jobs?/i, '').trim() };
-        }
-      }
-    }
-    return null;
-  }
-
-  function extractCompanyFromDom() {
-    // 1. Check Schema.org / Microdata
-    const metaHiringOrg = document.querySelector('[itemprop="hiringOrganization"] [itemprop="name"], [itemprop="hiringOrganization"], [data-company], [data-company-name="true"], [data-automation-id="companyName"]');
-    if (metaHiringOrg) {
-      const c = metaHiringOrg.textContent?.trim();
-      if (c && !isPortalName(c)) return c;
-    }
-
-    // 2. Check company links: a[href*="/company/"], a[href*="/companies/"], a[href*="/employer/"]
-    const companyLinks = Array.from(document.querySelectorAll('a[href*="/company/"], a[href*="/companies/"], a[href*="/employer/"]'))
-      .filter(a => !a.closest('#ai-copilot-sidebar') && !a.closest('#ai-copilot-dock-tab'));
-    for (const a of companyLinks) {
-      const txt = a.textContent?.trim();
-      if (txt && txt.length >= 2 && txt.length < 50 && !isPortalName(txt)) {
-        return txt;
-      }
-    }
-
-    // 3. Check text before h1 or inside h1 container
-    const h1 = document.querySelector('h1, [class*="job-title" i], [class*="role-title" i]');
-    if (h1 && h1.parentElement) {
-      // Check previous siblings of h1 (like company badge "[GR] GreedyGame")
-      let prev = h1.previousElementSibling;
-      while (prev) {
-        const txt = prev.textContent?.trim();
-        if (txt && txt.length >= 2 && txt.length < 40 && !isPortalName(txt)) {
-          const cleanTxt = txt.replace(/^[A-Z]{1,3}\s+/, '').trim();
-          if (cleanTxt && !isPortalName(cleanTxt)) return cleanTxt;
-        }
-        prev = prev.previousElementSibling;
-      }
-
-      // Check text in section matching "at <Company>" or "- at <Company> ·"
-      const parentText = h1.parentElement.innerText || '';
-      const atMatch = parentText.match(/(?:at|@)\s+([A-Z][A-Za-z0-9\s&.,'-]{1,35}?)(?:\s*[·•–—|-]|\s*,|\s*\n|\s*$)/);
-      if (atMatch && atMatch[1] && !isPortalName(atMatch[1])) {
-        return atMatch[1].trim();
-      }
-    }
-
-    // 4. Check elements with company class
-    const compElements = Array.from(document.querySelectorAll('[class*="company" i], [class*="employer" i]'))
-      .filter(el => !el.closest('#ai-copilot-sidebar') && !el.closest('#ai-copilot-dock-tab') && !el.closest('form'));
-    for (const el of compElements) {
-      if (el.children.length > 3 || (el.textContent?.trim().length || 0) > 60) continue;
-      const txt = el.textContent?.trim();
-      if (txt && txt.length >= 2 && !isPortalName(txt) && !txt.toLowerCase().includes('job') && !txt.toLowerCase().includes('filter')) {
-        return txt;
-      }
-    }
-
-    // 5. Check breadcrumbs
-    const breadcrumb = document.querySelector('.breadcrumb, [class*="breadcrumb" i], nav[aria-label*="breadcrumb" i]');
-    if (breadcrumb) {
-      const bcText = breadcrumb.innerText || '';
-      const bcMatch = bcText.match(/(?:at|@)\s+([A-Za-z0-9\s&.,'-]{2,35})/i);
-      if (bcMatch && !isPortalName(bcMatch[1])) return bcMatch[1].trim();
-    }
-
-    return '';
-  }
-
-  function cleanRole(rawRole) {
-    if (!rawRole) return '';
-    let r = rawRole.trim();
-    r = r.replace(/\s*[-–—|]\s*(?:FirstOffer|LinkedIn|Indeed|Naukri|Glassdoor|Wellfound|Cutshort|Instahyre|Hirist).*$/i, '');
-    r = r.replace(/\s+(?:at|@|with)\s+[A-Za-z0-9\s&.,'-]+$/i, '');
-    r = r.replace(/\s*\(Batch\s*[^\)]*\)/i, '');
-    r = r.replace(/\s*[-–—]\s*Batch\s*[\d/]+/i, '');
-    return r.trim();
-  }
-
   function extractDescriptionAndSkills() {
     let description = '';
     const skills = [];
@@ -788,7 +618,9 @@
     }
 
     if (!description || description.length < 50) {
-      description = document.body.innerText.slice(0, 2500);
+      const page = document.body?.cloneNode(true);
+      page?.querySelectorAll('#ai-copilot-sidebar, #ai-copilot-dock-tab, script, style, noscript').forEach(el => el.remove());
+      description = (page?.innerText || page?.textContent || '').slice(0, 2500);
     }
 
     if (skills.length > 0) {
@@ -798,359 +630,138 @@
     return { description: description.trim(), skills };
   }
 
-  function extractJobDetails() {
-    let company = '';
-    let role = '';
-    let description = '';
-    let jobLocation = '';
-    let pageEmail = '';
 
-    try {
-      const host = window.location.hostname.toLowerCase();
-      const url = window.location.href.toLowerCase();
-
-      // FirstOffer (firstoffer.online)
-      if (host.includes('firstoffer')) {
-        const h1 = document.querySelector('h1, [class*="job-title" i], [class*="title" i]');
-        if (h1 && h1.textContent?.trim()) {
-          role = cleanRole(h1.textContent);
-        }
-
-        // Try Next.js __NEXT_DATA__
-        try {
-          const nextScript = document.getElementById('__NEXT_DATA__');
-          if (nextScript) {
-            const nData = JSON.parse(nextScript.textContent || '{}');
-            const pProps = nData?.props?.pageProps;
-            const jData = pProps?.job || pProps?.jobData || pProps?.post || pProps?.opening || pProps?.data;
-            if (jData && typeof jData === 'object') {
-              if (jData.company_name || jData.company) company = jData.company_name || jData.company;
-              if (!role && (jData.title || jData.role)) role = jData.title || jData.role;
-              if (!description && (jData.description || jData.jd)) description = jData.description || jData.jd;
-              if (!jobLocation && jData.location) jobLocation = jData.location;
-              if (!pageEmail && (jData.apply_email || jData.email)) pageEmail = jData.apply_email || jData.email;
-            }
-          }
-        } catch (_) {}
-
-        // Try Breadcrumb: "Home / Fresher Jobs / Forward Deployed Engineer at persistence.dev"
-        if (!company) {
-          const bc = document.querySelector('.breadcrumb, [class*="breadcrumb" i], nav');
-          if (bc) {
-            const bcText = bc.textContent || '';
-            const m = bcText.match(/(?:at|@)\s+([a-zA-Z0-9._-]+)/i);
-            if (m && !isPortalName(m[1])) company = m[1].trim();
-          }
-        }
-
-        // Try company element directly preceding h1 or in header
-        if (!company && h1 && h1.parentElement) {
-          let prev = h1.previousElementSibling;
-          while (prev) {
-            const txt = prev.textContent?.trim();
-            if (txt && txt.length >= 2 && txt.length < 50 && !isPortalName(txt)) {
-              const cleaned = txt.replace(/^[A-Z]{1,3}\s+/, '').trim();
-              if (cleaned && !isPortalName(cleaned)) {
-                company = cleaned;
-                break;
-              }
-            }
-            prev = prev.previousElementSibling;
-          }
-        }
-
-        // Try URL or title: "Forward Deployed Engineer at persistence.dev"
-        if (!company) {
-          const pathOrTitle = (window.location.pathname + ' ' + (document.title || '')).replace(/[-_]/g, ' ');
-          const atM = pathOrTitle.match(/\bat\s+([a-zA-Z0-9._-]+\.[a-zA-Z]{2,}|[a-zA-Z0-9&.' -]{2,30})\b/i);
-          if (atM && !isPortalName(atM[1])) company = atM[1].trim();
-        }
-
-        // Try location badge
-        if (!jobLocation) {
-          const badges = Array.from(document.querySelectorAll('[class*="badge" i], [class*="pill" i], [class*="tag" i], span, div'))
-            .filter(el => !el.closest('#ai-copilot-sidebar'));
-          for (const b of badges) {
-            const txt = b.textContent?.trim();
-            if (txt && /^(bangalore|bengaluru|mumbai|pune|hyderabad|delhi|noida|gurgaon|remote|chennai|san francisco|new york|london)$/i.test(txt)) {
-              jobLocation = txt;
-              break;
-            }
-          }
-        }
-      }
-      // Workday
-      else if (host.includes('workday') || url.includes('workday') || !!document.querySelector('[data-automation-id]')) {
-        const headerElem = document.querySelector('[data-automation-id="jobPostingHeader"], [data-automation-id="pageHeader"], h2[data-automation-id="jobTitle"], h1');
-        if (headerElem) role = headerElem.textContent;
-
-        const companyElem = document.querySelector('[data-automation-id="companyName"], [data-automation-id="logo"] img, header img');
-        if (companyElem) company = companyElem.alt || companyElem.textContent;
-
-        const descElem = document.querySelector('[data-automation-id="jobPostingDescription"]');
-        if (descElem) description = descElem.innerText;
-      }
-      // Lever
-      else if (host.includes('lever.co')) {
-        company = document.querySelector('.main-header-logo img')?.alt ||
-          document.querySelector('.posting-headline h2')?.textContent ||
-          window.location.pathname.split('/')[1] || '';
-        role = document.querySelector('.posting-headline h2')?.textContent || '';
-        description = document.querySelector('.section-wrapper')?.innerText || '';
-      }
-      // Greenhouse
-      else if (host.includes('greenhouse.io')) {
-        company = document.querySelector('.company-name')?.textContent ||
-          document.querySelector('#header .logo img')?.alt ||
-          window.location.pathname.split('/')[1] || '';
-        role = document.querySelector('.app-title')?.textContent || '';
-        description = document.querySelector('#content')?.innerText || '';
-      }
-      // Ashby
-      else if (host.includes('ashbyhq.com')) {
-        company = document.querySelector('header img')?.alt ||
-          window.location.pathname.split('/')[1] || '';
-        role = document.querySelector('h1')?.textContent || '';
-        description = document.querySelector('.ashby-job-posting-container')?.innerText || '';
-      }
-      // LinkedIn
-      else if (host.includes('linkedin.com')) {
-        const modal = getActiveApplicationModal();
-        const modalHeader = modal?.querySelector('h3#jobs-apply-header, h2.artdeco-modal__header, .t-16.t-bold, h3, h2');
-        const modalTitle = modalHeader?.textContent?.trim() || '';
-
-        role = document.querySelector('.job-details-jobs-unified-top-card__job-title, h1.jobs-unified-top-card__job-title, h1.t-24, .top-card-layout__title, a.job-card-list__title--link')?.textContent?.trim() ||
-          (modalTitle && !modalTitle.toLowerCase().includes('apply') && !modalTitle.toLowerCase().includes('step') ? modalTitle : '') || '';
-
-        company = document.querySelector('.job-details-jobs-unified-top-card__company-name, .jobs-unified-top-card__company-name, .topcard__flavor, a[href*="/company/"]')?.textContent?.trim() || '';
-
-        description = document.querySelector('.jobs-description__content, .jobs-box__html-content, #job-details, .jobs-description')?.innerText || '';
-      }
-      // Indeed
-      else if (host.includes('indeed.com')) {
-        role = document.querySelector('h1.jobsearch-JobInfoHeader-title, .jobsearch-JobInfoHeader-title')?.textContent || '';
-        company = document.querySelector('[data-company-name="true"], .jobsearch-CompanyInfoContainer a, .jobsearch-JobInfoHeader-companyName')?.textContent || '';
-        description = document.querySelector('#jobDescriptionText')?.innerText || '';
-      }
-      // Naukri
-      else if (host.includes('naukri.com')) {
-        role = document.querySelector('h1.styles_jd-header-title__rZwM1, .jd-header-title, h1[title]')?.textContent || '';
-        company = document.querySelector('.styles_jd-header-comp-name__MvqAI a, .comp-name, a.pad-rt-8')?.textContent || '';
-        description = document.querySelector('.styles_JDC__dang-inner-html__h0K4t, .job-desc')?.innerText || '';
-      }
-      // Google Forms
-      else if (isGoogleForm()) {
-        const titleText = document.title || '';
-        const titleParts = titleText.split(/[—–-]/).map(s => s.trim());
-        if (titleParts.length >= 2) {
-          company = titleParts[0];
-          role = titleParts[1];
-        } else {
-          company = titleParts[0] || 'Company';
-        }
-        const formDesc = document.querySelector('.freebirdFormviewerViewHeaderDescription, .m7sMe');
-        description = formDesc?.innerText || document.body.innerText.slice(0, 2000);
-      }
-      // Y Combinator & Work at a Startup
-      else if (host.includes('workatastartup.com') || host.includes('ycombinator.com')) {
-        const roleElem = document.querySelector('.job-title, [class*="job-title" i], [class*="role-title" i], .posting-headline, h1');
-        if (roleElem) {
-          role = roleElem.textContent.trim().replace(/\s*[-–—|]\s*(Work at a Startup|Y Combinator|YC).*$/i, '').trim();
-        }
-
-        const modalHeader = document.querySelector('h1, h2, h3, [role="dialog"] h3, .modal h3');
-        const reachMatch = modalHeader?.textContent?.match(/Reach out to the team at\s+([A-Za-z0-9\s&]+)/i);
-        if (reachMatch) company = reachMatch[1].trim();
-
-        if (!company) {
-          const aboutHeadings = Array.from(document.querySelectorAll('h2, h3, h4, .company-name, [class*="company-name" i]'));
-          for (const h of aboutHeadings) {
-            const txt = h.textContent.trim();
-            const m = txt.match(/^About\s+([A-Za-z0-9\s&]+)/i);
-            if (m && !m[1].toLowerCase().includes('the role') && !m[1].toLowerCase().includes('our products') && !m[1].toLowerCase().includes('us')) {
-              company = m[1].trim();
-              break;
-            }
-          }
-        }
-
-        if (!company) {
-          const compLink = document.querySelector('a[href*="/companies/"], .company-name, [class*="company" i] a');
-          if (compLink) company = compLink.textContent.replace(/\s*\([A-Z]\d+\)/i, '').trim();
-        }
-      }
-
-      // ── Universal Multi-Strategy Extraction for Portals & Direct Career Sites ──
-      
-      // LinkedIn Profile Special Handling
-      if (window.location.hostname.includes('linkedin.com') && window.location.pathname.includes('/in/')) {
-        const headlineEl = document.querySelector('div.text-body-medium.break-words');
-        if (headlineEl) role = headlineEl.textContent.trim();
-
-        const rightPanelBadge = document.querySelector('.pv-text-details__right-panel .pv-text-details__right-panel-item-link');
-        if (rightPanelBadge) {
-          company = rightPanelBadge.textContent.trim().replace(/\s+/g, ' ');
-        } else {
-          // Fallback to experience section
-          const expItem = document.querySelector('#experience ~ .pvs-list__outer-container .pvs-entity span[aria-hidden="true"]');
-          if (expItem) company = expItem.textContent.trim();
-        }
-      }
-
-      if (!company || isPortalName(company)) {
-        const jsonLd = extractFromJsonLd();
-        if (jsonLd) {
-          if (jsonLd.company && !isPortalName(jsonLd.company)) company = jsonLd.company;
-          if (!role && jsonLd.role) role = jsonLd.role;
-          if (!description && jsonLd.description) description = jsonLd.description;
-        }
-      }
-
-      if (!company || isPortalName(company) || !role) {
-        const titleUrlInfo = extractFromTitleAndUrl();
-        if (titleUrlInfo) {
-          if (!company || isPortalName(company)) company = titleUrlInfo.company;
-          if (!role) role = titleUrlInfo.role;
-        }
-      }
-
-      if (!company || isPortalName(company)) {
-        const domComp = extractCompanyFromDom();
-        if (domComp && !isPortalName(domComp)) {
-          company = domComp;
-        }
-      }
-
-      if (!role) {
-        const h1 = document.querySelector('h1, [class*="job-title" i], [class*="role-title" i], [data-automation-id*="jobTitle" i]');
-        if (h1) role = h1.textContent.trim();
-      }
-
-      role = cleanRole(role);
-
-      if (!description || description.length < 100) {
-        const extractedDesc = extractDescriptionAndSkills();
-        description = extractedDesc.description;
-      }
-
-      if (isPortalName(company)) {
-        company = '';
-      }
-
-      const EMAIL_BLACKLIST = [
-        'support@firstoffer.online', 'help@wellfound.com', 'support@linkedin.com',
-        'support@indeed.com', 'help@naukri.com', 'feedback@', 'privacy@',
-        'legal@', 'abuse@', 'security@', 'postmaster@', 'noreply@', 'no-reply@',
-        'donotreply@', 'example@', 'domain@', 'test@', 'user@', 'yourname@',
-        'email@', 'name@', 'sentry.io', 'w3.org', 'schema.org', 'github.com',
-        'google.com', 'cloudflare.com', 'wixpress.com'
-      ];
-
-      function isValidJobEmail(emailStr) {
-        if (!emailStr || typeof emailStr !== 'string') return false;
-        const clean = emailStr.toLowerCase().trim().replace(/[.,;!?)]+$/, '');
-        if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(clean)) return false;
-        if (clean.length < 6 || clean.length > 70) return false;
-        for (const b of EMAIL_BLACKLIST) {
-          if (b.endsWith('@') ? clean.startsWith(b) : clean.includes(b)) return false;
-        }
-        return true;
-      }
-
-      function extractEmailFromPage(desc = '', targetComp = '') {
-        try {
-          // 1. High priority: check buttons/links with text like "apply via email", "email apply", "apply by email"
-          const applyButtons = Array.from(document.querySelectorAll('a, button, [role="button"]'))
-            .filter(el => !el.closest('#ai-copilot-sidebar'));
-          for (const btn of applyButtons) {
-            const btnText = (btn.textContent || '').trim();
-            if (/apply\s+via\s+email|apply\s+by\s+email|email\s+apply|send\s+email|contact\s+recruiter|mail\s+application/i.test(btnText)) {
-              const href = btn.getAttribute('href') || btn.href || '';
-              if (href && href.includes('mailto:')) {
-                const raw = href.replace(/^.*mailto:/i, '').split('?')[0].trim();
-                if (isValidJobEmail(raw)) return raw.toLowerCase();
-              }
-              for (const attr of ['data-email', 'data-mailto', 'data-href', 'data-url', 'data-action', 'onclick']) {
-                const val = btn.getAttribute(attr) || '';
-                const m = val.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
-                if (m && isValidJobEmail(m[1])) return m[1].toLowerCase();
-              }
-            }
-          }
-
-          // 2. Scan all mailto links on page
-          const mailtoLinks = Array.from(document.querySelectorAll('a[href*="mailto:" i]'))
-            .filter(a => !a.closest('#ai-copilot-sidebar'));
-          for (const a of mailtoLinks) {
-            const href = a.getAttribute('href') || a.href || '';
-            const raw = href.replace(/^.*mailto:/i, '').split('?')[0].trim();
-            if (isValidJobEmail(raw)) return raw.toLowerCase();
-          }
-
-          // 3. Scan elements with data-email or data-mailto
-          const emailElems = Array.from(document.querySelectorAll('[data-email], [data-mailto]'))
-            .filter(el => !el.closest('#ai-copilot-sidebar'));
-          for (const el of emailElems) {
-            const val = el.getAttribute('data-email') || el.getAttribute('data-mailto') || '';
-            if (isValidJobEmail(val)) return val.toLowerCase().trim();
-          }
-
-          // 4. High-priority contextual regex ("send resume to ...", "apply at ...", "share your cv with ...")
-          const priorityRegex = /(?:send|email|forward|share|submit|reach|contact|write|apply|mail)(?:\s+[\w\s]{0,25})?\s*(?:to|at|via)?\s*[:\-]?\s*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
-          let match;
-          const textSources = [desc, document.body?.innerText || ''];
-          for (const text of textSources) {
-            if (!text) continue;
-            while ((match = priorityRegex.exec(text)) !== null) {
-              if (isValidJobEmail(match[1])) return match[1].toLowerCase().replace(/[.,;!?)]+$/, '');
-            }
-          }
-
-          // 5. If company name is a domain (like "persistence.dev") or company is known:
-          if (targetComp && targetComp.includes('.')) {
-            const domain = targetComp.toLowerCase().trim();
-            const domainRegex = new RegExp(`\\b([a-zA-Z0-9._%+-]+@${domain.replace('.', '\\.')})\\b`, 'i');
-            const dMatch = (document.body?.innerText || '').match(domainRegex);
-            if (dMatch && isValidJobEmail(dMatch[1])) return dMatch[1].toLowerCase();
-          }
-
-          // 6. Scan description and main job container for any valid email
-          if (desc) {
-            const anyEmailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
-            while ((match = anyEmailRegex.exec(desc)) !== null) {
-              if (isValidJobEmail(match[0])) return match[0].toLowerCase().replace(/[.,;!?)]+$/, '');
-            }
-          }
-
-          const container = document.querySelector('[class*="job-description" i], [class*="job-details" i], [class*="posting" i], main, article, #content, .content');
-          if (container) {
-            const anyEmailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
-            const cText = container.innerText || '';
-            while ((match = anyEmailRegex.exec(cText)) !== null) {
-              if (isValidJobEmail(match[0])) return match[0].toLowerCase().replace(/[.,;!?)]+$/, '');
-            }
-          }
-        } catch (e) {
-          console.warn('[AI Copilot] extractEmailFromPage error:', e);
-        }
-        return '';
-      }
-
-      if (!pageEmail) {
-        pageEmail = extractEmailFromPage(description, company);
-      }
-    } catch (err) {
-      console.warn('[AI Copilot] Error in extractJobDetails:', err);
-    }
-
-    return {
-      company: (company || 'Company').trim(),
-      role: (role || 'Software Engineer').trim(),
-      description: (description || '').trim(),
-      location: (typeof jobLocation === 'string' ? jobLocation : '').trim(),
-      email: pageEmail || ''
-    };
+  const normalizeJobText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+  function validJobName(value, company = false) {
+    const text = normalizeJobText(value);
+    if (text.length < 2 || text.length > (company ? 120 : 180)) return false;
+    if (/^(?:apply(?: now| here| for this job)?|application(?: form)?|jobs?(?: search| details| openings?| opportunities)?|careers?(?: home| page)?|open (?:roles|positions)|current openings|opportunities|welcome|home|company|unknown(?: company)?|target (?:role|company)|job title|role|hiring company|join (?:us|our team)|sign in|log in|contact us|about us|logo|search(?: jobs)?|submit application|personal (?:information|details)|work experience|education|resume|cover letter)$/i.test(text)) return false;
+    return !company || !JOB_PORTAL_BLACKLIST.some(portal => text.toLowerCase() === portal.toLowerCase());
   }
+
+  // Resolve a posting from employer metadata or posting-specific fields, never a hostname or arbitrary header.
+  function detectJobIdentity() {
+    const outsideUi = el => !el.closest('#ai-copilot-sidebar, #ai-copilot-dock-tab');
+    const available = el => outsideUi(el) && !el.closest('[hidden], [aria-hidden="true"]')
+      && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden';
+    const read = (root, selectors, company = false) => {
+      const values = Array.from(root.querySelectorAll(selectors)).filter(available)
+        .map(el => normalizeJobText(el.getAttribute('content') || el.getAttribute('data-company') || el.textContent))
+        .filter(value => validJobName(value, company));
+      const unique = [...new Set(values)];
+      return unique.length === 1 ? unique[0] : '';
+    };
+    const roleSelectors = '[itemprop="title"], [data-automation-id="jobPostingHeader"], h2[data-automation-id="jobTitle"], .posting-headline h2, .app-title, .job-title, .job-details-jobs-unified-top-card__job-title, .jobs-unified-top-card__job-title, .top-card-layout__title, .jobsearch-JobInfoHeader-title, .jd-header-title, [class*="jd-header-title"], .ashby-job-posting-heading h1';
+    const companySelectors = '[itemprop="hiringOrganization"] [itemprop="name"], [data-company], [data-company-name="true"], [data-automation-id="companyName"], .company-name, .job-details-jobs-unified-top-card__company-name, .jobs-unified-top-card__company-name, .jobsearch-JobInfoHeader-companyName, [class*="jd-header-comp-name"]';
+    // LinkedIn's selected detail pane must take precedence over cards in the search list.
+    const pane = document.querySelector('.jobs-search__job-details--container, .jobs-search__job-details, .job-view-layout, .jobs-details');
+    const root = pane || document;
+    let domRole = read(root, roleSelectors);
+    let domCompany = read(root, companySelectors, true);
+    const postingRoot = document.querySelector('.posting-headline, #header, .ashby-job-posting-heading, [data-automation-id="jobPostingHeader"]');
+    if (!domCompany && postingRoot) {
+      const logos = Array.from(postingRoot.querySelectorAll('img[alt]')).map(el => normalizeJobText(el.alt).replace(/\s+logo$/i, '')).filter(name => validJobName(name, true));
+      if (new Set(logos).size === 1) domCompany = logos[0];
+    }
+    if (!domRole && domCompany) domRole = read(root, 'main h1, #header h1, .ashby-job-posting-heading h1');
+    // Explicit framework job records carry the same employer/title association as JobPosting metadata.
+    try {
+      const props = JSON.parse(document.getElementById('__NEXT_DATA__')?.textContent || '{}').props?.pageProps;
+      const data = props?.job || props?.jobData || props?.opening;
+      const company = normalizeJobText(data?.company_name || (typeof data?.company === 'string' ? data.company : data?.company?.name));
+      const role = normalizeJobText(data?.title || data?.role);
+      if (!domCompany && !domRole && validJobName(company, true) && validJobName(role)) {
+        return { company, role, node: data, source: 'Job posting data' };
+      }
+    } catch { /* Invalid framework data is ignored. */ }
+    const postings = [];
+    const visit = node => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) { node.forEach(visit); return; }
+      const types = [].concat(node['@type'] || []);
+      if (types.some(type => /(?:^|\/)JobPosting$/.test(type))) {
+        const org = node.hiringOrganization;
+        const company = normalizeJobText(typeof org === 'string' ? org : org?.name || org?.legalName);
+        const role = normalizeJobText(node.title);
+        if (validJobName(company, true) && validJobName(role)) postings.push({ company, role, node });
+      }
+      Object.values(node).forEach(value => { if (value && typeof value === 'object') visit(value); });
+    };
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try { visit(JSON.parse(script.textContent)); } catch { /* Ignore malformed publisher metadata. */ }
+    }
+    const canonicalUrl = value => {
+      try {
+        const url = new URL(value, location.href);
+        return url.origin + url.pathname.replace(/\/$/, '') + (url.searchParams.get('currentJobId') || url.searchParams.get('gh_jid') || url.searchParams.get('jobId') || '');
+      } catch { return ''; }
+    };
+    let candidates = postings;
+    if (domRole) candidates = candidates.filter(post => post.role.toLowerCase() === domRole.toLowerCase());
+    if (domCompany) candidates = candidates.filter(post => post.company.toLowerCase() === domCompany.toLowerCase());
+    const linked = candidates.filter(post => typeof post.node.url === 'string' && canonicalUrl(post.node.url) === canonicalUrl(location.href));
+    if (linked.length) candidates = linked;
+    const pairs = new Map(candidates.map(post => [post.company.toLowerCase() + '|' + post.role.toLowerCase(), post]));
+    if (pairs.size === 1 && (postings.length === 1 || domRole || linked.length)) {
+      return { ...pairs.values().next().value, source: 'Job posting metadata' };
+    }
+    if (domRole || domCompany) return { company: domCompany, role: domRole, source: 'Job posting fields' };
+    // A title must explicitly associate the role and employer. "Jobs | Brand" is insufficient.
+    const title = normalizeJobText(document.title).replace(/\s+[|–—]\s+.*$/, '');
+    const explicit = title.match(/^(.+?)\s+(?:at|@)\s+(.+)$/i);
+    if (explicit && validJobName(explicit[1]) && validJobName(explicit[2], true)) {
+      return { role: explicit[1], company: explicit[2], source: 'Role and employer in page title' };
+    }
+    return { company: '', role: '', source: postings.length > 1 ? 'Several postings found. Open a specific job.' : 'Company or role could not be identified.' };
+  }
+
+  let lastIdentityKey = '';
+  let jobCorrections = { key: '', company: '', role: '' };
+  function extractJobDetails() {
+    const detected = detectJobIdentity();
+    const key = location.href + '|' + detected.company + '|' + detected.role;
+    if (jobCorrections.key !== key) jobCorrections = { key, company: '', role: '' };
+    const company = jobCorrections.company || detected.company || '';
+    const role = jobCorrections.role || detected.role || '';
+    const node = detected.node;
+    const content = document.createElement('div');
+    content.innerHTML = typeof node?.description === 'string' ? node.description : '';
+    let description = content.textContent.trim();
+    const postingDescription = document.querySelector('[itemprop="description"], [data-automation-id="jobPostingDescription"], #jobDescriptionText, #job-details, .jobs-description__content, .job-description, #content');
+    if (!description && postingDescription) description = postingDescription.textContent.trim();
+    if (!description) description = extractDescriptionAndSkills().description;
+    const contact = normalizeJobText(node?.hiringOrganization?.email || node?.apply_email);
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ? contact : '';
+    const complete = validJobName(company, true) && validJobName(role);
+    const result = { company, role, description, location: normalizeJobText(node?.jobLocation?.address?.addressLocality),
+      email, identityKey: key + '|' + company + '|' + role, identityComplete: complete,
+      source: jobCorrections.company || jobCorrections.role ? 'Your corrections for this job' : detected.source };
+    if (lastIdentityKey && lastIdentityKey !== result.identityKey) {
+      queueMicrotask(() => window.dispatchEvent(new Event('copilot-job-changed')));
+    }
+    lastIdentityKey = result.identityKey;
+    const status = document.getElementById('ai-job-identity-status');
+    if (status) {
+      for (const field of ['company', 'role']) {
+        const input = document.getElementById('ai-job-' + field);
+        if (input && document.activeElement !== input) input.value = result[field];
+      }
+      status.textContent = complete ? result.source : result.source + ' Enter the missing details before generating.';
+    }
+    return result;
+  }
+  window.correctJobIdentity = (field, value) => {
+    if (!['company', 'role'].includes(field)) return;
+    extractJobDetails();
+    jobCorrections[field] = normalizeJobText(value);
+    window.dispatchEvent(new Event('copilot-job-changed'));
+  };
+  window.requireJobIdentity = job => {
+    if (job.identityComplete !== false && validJobName(job.company, true) && validJobName(job.role)) return true;
+    showToast('Confirm the company and role in Job details before generating or sending.', 'error');
+    document.getElementById(!validJobName(job.company, true) ? 'ai-job-company' : 'ai-job-role')?.focus();
+    return false;
+  };
 
   function matches(text, keywords) {
     const lower = text.toLowerCase();
@@ -1158,7 +769,7 @@
   }
 
   function matchesExactWord(text, word) {
-    const regex = new RegExp(`\\b${word}\\b`, 'i');
+    const regex = new RegExp(`\b${word}\b`, 'i');
     return regex.test(text);
   }
 
@@ -1438,7 +1049,7 @@
     return errors;
   }
 
-  function getCleanFieldLabel(inp) {
+  function getCleanFieldLabel(inp, fullText = false) {
     // 0. YC Work at a Startup & Startup Outreach Textarea
     if (inp.tagName === 'TEXTAREA') {
       const ph = (inp.placeholder || '').toLowerCase();
@@ -1502,7 +1113,7 @@
       let cleanedQ = qText.replace(/[\*\:\?]/g, '').replace(/\(required[^\)]*\)/gi, '').trim();
       cleanedQ = cleanedQ.replace(/\b(yes|no)\b/gi, '').trim();
       if (cleanedQ.length > 3) {
-        return cleanedQ.slice(0, 32);
+        return fullText ? cleanedQ : cleanedQ.slice(0, 32);
       }
       return 'Questionnaire Option';
     }
@@ -1581,9 +1192,7 @@
       return `Years of Experience (${expMatch[1].trim()})`;
     }
 
-    if (cleaned.length > 40) {
-      return cleaned.slice(0, 40).trim();
-    }
+    if (cleaned.length > 40) return fullText ? cleaned : cleaned.slice(0, 40).trim();
 
     // Capitalize words nicely
     return cleaned.replace(/\b\w/g, c => c.toUpperCase());

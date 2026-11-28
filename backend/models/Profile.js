@@ -16,6 +16,8 @@ const profileSchema = new mongoose.Schema({
   githubToken: { type: String, default: '' },
   resumeText: { type: String, default: '' },
   resumePdf: { type: Buffer },
+  resumeDocx: { type: Buffer, select: false },
+  resumeDocxFilename: { type: String, default: '' },
   skills: { type: [String], default: [] },
   achievements: { type: [String], default: [] },
   experienceLevel: { type: String, default: '' },

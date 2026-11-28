@@ -328,6 +328,10 @@ export function useAppLogic() {
       try {
         const r = await apiFetch(`${API_BASE}/api/jobs/check-bounces`);
         const d = await r.json();
+        if (d.gmailReadIssue && localStorage.getItem('token') === token) {
+          setProfile(previous => previous.gmailReadIssue === d.gmailReadIssue ? previous : { ...previous, gmailReadIssue: d.gmailReadIssue });
+          setOriginalProfile(previous => previous && { ...previous, gmailReadIssue: d.gmailReadIssue });
+        }
         if (d.newBounces > 0) {
           notify(`Detected ${d.newBounces} bounced email(s)!`, 'error');
           loadJobs();
@@ -688,19 +692,23 @@ export function useAppLogic() {
   const handleResumeUpload = async (e) => {
     if (!e.target.files || e.target.files.length === 0) return;
     const formData = new FormData();
-    formData.append('resume', e.target.files[0]);
+    const file = e.target.files[0];
+    formData.append('resume', file);
     notify('Uploading & Parsing Resume...', 'info');
     try {
       const r = await apiFetch(`${API_BASE}/api/profile/resume`, {
         method: 'POST', body: formData // don't set Content-Type header so browser sets multipart/form-data with boundary
       });
       const data = await r.json();
-      if (data.success) {
+      if (data.success && /\.docx$/i.test(file.name)) {
+        await loadProfile();
+        notify('Word resume saved. Tailor a copy for each job in the extension.');
+      } else if (data.success) {
         setProfile(data.profile);
         setOriginalProfile(data.profile);
         notify('Resume parsed and saved!');
       } else {
-        notify('Failed to parse resume', 'error');
+        notify(data.error || 'Failed to parse resume', 'error');
       }
     } catch { notify('Failed to upload resume', 'error'); }
   };

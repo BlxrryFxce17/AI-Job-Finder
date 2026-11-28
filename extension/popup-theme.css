@@ -1,0 +1,20 @@
+body { background: #f5f1e8; color: #1a1d1e; }
+.header { background: #f5f1e8; border-color: #d9ded5; }
+.brand-icon { background: #1b4d3e; box-shadow: none; }
+.brand-name { color: #1b4d3e; }
+.profile-card, .card, .section, .auth-card { background: #fff; border-color: #d9ded5; }
+button, .btn { border-radius: 4px; }
+.btn-primary { background: #1b4d3e; color: #fff; box-shadow: none; }
+.btn-secondary { background: #fff; color: #1b4d3e; border-color: #1b4d3e; }
+input, textarea { background: #fff; color: #1a1d1e; border-color: #9eafa4; }
+.profile-name, .section-title { color: #1b4d3e; }
+.profile-role, .profile-detail, .footer { color: #657268; }
+a { color: #15803d; }
+
+.profile-title { color: #1b4d3e; }
+.profile-subtitle, .meta-row { color: #657268; }
+.skill-chip { background: #e8eee4; color: #1b4d3e; border-color: #c4d1c0; }
+.btn-primary:hover { background: #123d30; }
+.btn-secondary:hover { background: #e8eee4; color: #1b4d3e; border-color: #1b4d3e; }
+.token-box input { background: #fff; color: #1a1d1e; border-color: #9eafa4; }
+.toggle-row { color: #657268; }

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const jobSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   archiveBatch: String,
+  resumeVersionId: { type: mongoose.Schema.Types.ObjectId, ref: 'ResumeVersion' },
   sendSummary: { sentCount: Number, blockedCount: Number, failedCount: Number, partial: Boolean },
   recipientResults: [{ email: String, status: String, reason: String, messageId: String, threadId: String, rfcMessageId: String, sentAt: Date }],
   emailSubject: { type: String, default: '' },

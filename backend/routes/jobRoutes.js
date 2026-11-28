@@ -836,21 +836,27 @@ router.post('/fetch-jobs', requireAuth, async (req, res) => {
   res.json({ message: `Fetched and added ${totalAdded} new ${expLabel}jobs${locLabel}.`, count: totalAdded });
 });
 
-const bounceScanCooldowns = new Map(); // userId -> lastScanTimestamp
+const bounceScanCooldowns = new Map(); // userId -> last scan time and next unread page
 
 router.get('/check-bounces', requireAuth, async (req, res) => {
+  const access = require('../utils/gmailReadAccess');
+  let user;
   try {
-    const user = await User.findById(req.user.id);
+    user = await User.findById(req.user.id);
     if (!user || !user.googleRefreshToken) {
       return res.json({ newBounces: 0 });
     }
 
+    if (access.currentIssue(user)) return res.json({ newBounces: 0, gmailReadIssue: access.currentIssue(user) });
+
     // Cooldown check: Only hit Gmail API at most once every 2 minutes per user to prevent quota exhaustion
-    const lastScan = bounceScanCooldowns.get(req.user.id) || 0;
+    const previous = bounceScanCooldowns.get(req.user.id);
+    const lastScan = previous?.time || 0;
     if (Date.now() - lastScan < 120000) {
       return res.json({ newBounces: 0, cached: true });
     }
-    bounceScanCooldowns.set(req.user.id, Date.now());
+    const scan = { time: Date.now(), page: previous?.page };
+    bounceScanCooldowns.set(req.user.id, scan);
 
     const oauth2Client = new google.auth.OAuth2(
       process.env.GOOGLE_CLIENT_ID,
@@ -863,9 +869,11 @@ router.get('/check-bounces', requireAuth, async (req, res) => {
     const searchRes = await gmail.users.messages.list({
       userId: 'me',
       q: 'from:(mailer-daemon OR postmaster) is:unread newer_than:7d',
+      pageToken: scan.page,
       maxResults: 10
     });
 
+    scan.page = searchRes.data.nextPageToken;
     const messages = searchRes.data.messages || [];
     let newBouncesCount = 0;
     const userEmail = (user.email || '').toLowerCase().trim();
@@ -945,14 +953,8 @@ router.get('/check-bounces', requireAuth, async (req, res) => {
           }
         }
 
-        // Mark processed bounce email as read in Gmail so it isn't polled again
-        await gmail.users.messages.modify({
-          userId: 'me',
-          id: msg.id,
-          requestBody: { removeLabelIds: ['UNREAD'] }
-        }).catch(() => { });
-
       } catch (innerErr) {
+        if (access.classify(innerErr)) throw innerErr;
         if ((innerErr.message || '').includes('Quota exceeded')) {
           console.warn('[Bounce Scanner] Gmail API quota limit reached. Pausing bounce checks.');
           break;
@@ -962,6 +964,11 @@ router.get('/check-bounces', requireAuth, async (req, res) => {
 
     res.json({ newBounces: newBouncesCount });
   } catch (err) {
+    if (Number(err.code) === 400) bounceScanCooldowns.delete(req.user.id);
+    if (user && access.classify(err)) {
+      const gmailReadIssue = await access.recordIssue(user, err);
+      return res.json({ newBounces: 0, gmailReadIssue });
+    }
     if ((err.message || '').includes('Quota exceeded')) {
       return res.json({ newBounces: 0, quotaCooldown: true });
     }

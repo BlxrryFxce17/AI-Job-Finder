@@ -6,16 +6,14 @@
 
 
   // 9. Right-Edge Docking Tab & Slide-Out Sidebar
+  let mountedSidebar;
   function injectSidebar() {
     // ONLY inject the UI into the TOP window, NEVER inside iframes!
     if (window.self !== window.top) {
       return;
     }
 
-    // Prevent duplicate injection
-    if (document.getElementById('ai-copilot-dock-tab') || document.getElementById('ai-copilot-sidebar')) {
-      return;
-    }
+    if (mountedSidebar?.isConnected) return;
 
     // Clean up any stale elements
     document.querySelectorAll('#ai-copilot-dock-tab').forEach(el => el.remove());
@@ -26,8 +24,8 @@
     dockTab.id = 'ai-copilot-dock-tab';
     dockTab.innerHTML = `
       <button id="ai-dock-close-btn" class="ai-dock-close" title="Hide AI Copilot tab">✕</button>
-      <div class="ai-dock-icon">⚡</div>
-      <div class="ai-dock-text">AI Copilot</div>
+      <div class="ai-dock-icon">J</div>
+      <div class="ai-dock-text">JobFinder</div>
     `;
     dockTab.title = 'Open AI Job Copilot (1-Click Autofill, Profile & Brain)';
 
@@ -51,197 +49,37 @@
       <!-- Draggable Resizer Edge -->
       <div id="ai-sb-resizer" class="ai-sb-resizer" title="Drag left/right to resize copilot"></div>
 
-      <!-- Header -->
-      <div class="ai-sb-header">
-        <div class="ai-sb-brand">
-          <div class="ai-sb-logo" style="background: linear-gradient(135deg, #0284c7, #38bdf8); box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);">
-            <span style="font-size: 14px;">⚡</span>
-          </div>
-          <div>
-            <div class="ai-sb-title" style="font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; color: #f8fafc;">AI Job Copilot</div>
-            <div style="font-size: 10px; color: #94a3b8; font-weight: 500;">Autofill &amp; Tracker</div>
-            </div>
-          </div>
-          <div class="ai-sb-actions" style="display: flex; align-items: center; gap: 6px;">
-            <select id="ai-persona-select" class="ai-persona-select" title="Active Persona Profile">
-              <option value="fullstack">⚡ Full-Stack</option>
-              <option value="backend">🛠️ Backend</option>
-              <option value="frontend">🎨 Frontend</option>
-              <option value="mobile">📱 Mobile / ML</option>
-            </select>
-            <button id="ai-sb-close-btn" class="ai-sb-head-btn ai-sb-head-icon" title="Close Sidebar">
-              <span>›</span>
-            </button>
-          </div>
-        </div>
+      <header class="ai-sb-header"><div class="ai-sb-brand"><div class="ai-sb-logo">J</div><div><div class="ai-sb-title">JobFinder</div><div class="copilot-tagline">Your application copilot</div></div></div><div class="ai-sb-actions"><button id="ai-sb-close-btn" class="ai-sb-head-btn ai-sb-head-icon" title="Close copilot" aria-label="Close copilot">×</button></div></header>
 
         <!-- Navigation Tabs -->
         <div class="ai-sb-tabs">
-          <button class="ai-sb-tab-btn active" data-tab="autofill"><span>⚡</span><span>Autofill</span></button>
-          <button class="ai-sb-tab-btn" data-tab="match"><span>🎯</span><span>ATS &amp; Outreach</span></button>
-          <button class="ai-sb-tab-btn" data-tab="cover-letter"><span>📄</span><span>Cover Letter</span></button>
-          <button class="ai-sb-tab-btn" data-tab="profile"><span>👤</span><span>Profile</span></button>
+          <button class="ai-sb-tab-btn active" data-tab="autofill"><span>Apply</span></button>
+          <button class="ai-sb-tab-btn" data-tab="match"><span>Match</span></button>
+          <button class="ai-sb-tab-btn" data-tab="cover-letter"><span>Letter</span></button>
+          <button class="ai-sb-tab-btn" data-tab="profile"><span>You</span></button>
         </div>
 
         <!-- Body Content -->
         <div class="ai-sb-body">
+          <details class="copilot-job-identity" open>
+            <summary>Job details</summary>
+            <label class="ai-sb-label" for="ai-job-company">Company</label>
+            <input id="ai-job-company" class="ai-sb-input" placeholder="Confirm employer name" autocomplete="off">
+            <label class="ai-sb-label" for="ai-job-role">Role</label>
+            <input id="ai-job-role" class="ai-sb-input" placeholder="Confirm job title" autocomplete="off">
+            <p id="ai-job-identity-status" role="status" aria-live="polite"></p>
+          </details>
           <!-- Error Alerts Container -->
           <div id="ai-sb-errors-box" style="display: none;"></div>
 
-          <!-- TAB 1: Smart Autofill & Interactive Field Checklist / Landing Hub -->
-          <div id="tab-autofill" class="ai-sb-tab-content active">
-
-            <!-- A. Active ATS Application Detected View -->
-            <div id="ai-active-autofill-view" style="display: none;">
-              <!-- 1. Top Quick-Save Banner -->
-              <div class="ai-copilot-quick-banner">
-                <button id="ai-btn-quick-add-job" class="ai-copilot-pill-btn" title="Save this job to your AI Applications Tracker">
-                  <span style="font-size: 13px;">⚡</span>
-                  <span>Track Job in AI Dashboard</span>
-                  <span style="color: #38bdf8; font-size: 11px;">✦</span>
-                </button>
-                <div class="ai-copilot-banner-sub">
-                  1-click sync to your Applied board &amp; portfolio match
-                </div>
-              </div>
-
-              <!-- 2. Autofill Status Card & Interactive Checklist -->
-              <div class="ai-autofill-card">
-                <!-- Active Step Indicator Badge Row -->
-                <div class="ai-step-badge-row">
-                  <span id="ai-step-badge" class="ai-step-badge">
-                    <span style="font-size: 11px;">📍</span>
-                    <span id="ai-step-badge-text">Step 1 of 4 • My Information</span>
-                  </span>
-                  <span id="ai-step-page-hint" class="ai-step-page-hint">Page 1</span>
-                </div>
-
-                <!-- Status Header -->
-                <div class="ai-card-header">
-                  <div class="ai-status-left">
-                    <span id="ai-status-text" class="ai-status-title">Ready to Autofill</span>
-                    <span class="ai-status-divider">|</span>
-                    <span id="ai-percent-badge" class="ai-percent-badge">0%</span>
-                  </div>
-                  <button id="ai-card-action-btn" class="ai-card-action-link">Autofill</button>
-                </div>
-
-                <!-- Progress Bar -->
-                <div class="ai-progress-track">
-                  <div id="ai-progress-bar" class="ai-progress-fill" style="width: 0%;"></div>
-                </div>
-
-                <!-- Interactive Clickable Field List -->
-                <div id="ai-checklist-container" class="ai-checklist-container">
-                  <div style="font-size: 11px; color: #64748b; text-align: center; padding: 16px 0;">Scanning form fields...</div>
-                </div>
-              </div>
-
-              <!-- 3. AI Screening Questions Section (In-Tab AI Answers) -->
-              <div id="ai-qa-autofill-section" class="ai-sb-card" style="margin-top: 12px;">
-                <div class="ai-sb-card-title" style="display: flex; align-items: center; justify-content: space-between;">
-                  <div style="display: flex; align-items: center; gap: 6px;">
-                    <span>✨</span>
-                    <span>Screening Questions</span>
-                  </div>
-                  <div style="display: flex; align-items: center; gap: 6px;">
-                    <span id="ai-qa-count-badge" style="font-size: 10px; padding: 2px 7px; border-radius: 9999px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-weight: 600;">0 Questions</span>
-                    <button id="ai-btn-gen-all-qa" type="button" style="display: none; height: 22px; background: rgba(56, 189, 248, 0.2); border: 1px solid rgba(56, 189, 248, 0.4); color: #38bdf8; border-radius: 4px; padding: 0 8px; font-size: 10px; font-weight: 600; cursor: pointer;">⚡ Fill All</button>
-                  </div>
-                </div>
-                <p style="font-size: 10.5px; color: #94a3b8; line-height: 1.4; margin-bottom: 10px;">
-                  Answers tailored to this role using your verified projects &amp; skills.
-                </p>
-                <div id="ai-qa-list"></div>
-              </div>
-
-              <!-- 4. Bottom Next Step Action Button -->
-              <button id="ai-btn-next-page" class="ai-next-page-btn" title="Save and continue to next page">
-                <span id="ai-btn-next-label">Save and Continue</span>
-                <span id="ai-btn-next-icon" style="font-size: 13px;">→</span>
-              </button>
-            </div>
-
-            <!-- B. Landing Hub View (When No Application Form Detected on Current Page) -->
-            <div id="ai-landing-hub-view">
-              <!-- Notice Status Bar -->
-              <div class="ai-landing-notice-bar">
-                <div class="ai-notice-left">
-                  <span class="ai-notice-dot"></span>
-                  <span id="ai-landing-notice-text">Job Posting Active • Scroll to Form</span>
-                </div>
-                <button id="ai-btn-scan-form" class="ai-notice-action" title="Scan page & scroll to application form">⚡ Scan Form</button>
-              </div>
-
-              <!-- 1. Top Quick-Save Banner -->
-              <div class="ai-copilot-quick-banner">
-                <button id="ai-btn-quick-add-job-hub" class="ai-copilot-pill-btn" title="Save this job to your AI Applications Tracker">
-                  <span style="font-size: 13px;">⚡</span>
-                  <span>Track Job in AI Dashboard</span>
-                  <span style="color: #38bdf8; font-size: 11px;">✦</span>
-                </button>
-                <div class="ai-copilot-banner-sub">
-                  1-click sync to your Applied board &amp; portfolio match
-                </div>
-              </div>
-
-              <!-- 2. Hub Cards Group -->
-              <div class="ai-hub-container">
-                <!-- Autofill Information Section Row -->
-                <div class="ai-hub-item" id="ai-hub-goto-profile" title="View & edit your master autofill profile data">
-                  <div class="ai-hub-icon">📁</div>
-                  <div class="ai-hub-content">
-                    <div class="ai-hub-title">Your Autofill Information</div>
-                    <div id="ai-hub-profile-name" class="ai-hub-sub">Configure master resume &amp; autofill details</div>
-                  </div>
-                  <div class="ai-hub-chevron">›</div>
-                </div>
-
-                <!-- AI Cover Letter / Pitch Generator -->
-                <div class="ai-hub-card">
-                  <div class="ai-hub-item-top">
-                    <div class="ai-hub-icon">📄</div>
-                  <div class="ai-hub-content">
-                    <div class="ai-hub-title">Tailored Cover Letter</div>
-                    <div class="ai-hub-sub">AI-crafted pitch for this role</div>
-                  </div>
-                </div>
-                <button id="ai-hub-btn-cover-letter" class="ai-hub-action-btn">
-                  <span>✨</span><span>Generate Cover Letter</span>
-                </button>
-              </div>
-
-              <!-- AI Cold Email Drafter -->
-              <div class="ai-hub-card">
-                <div class="ai-hub-item-top">
-                  <div class="ai-hub-icon">✉️</div>
-                  <div class="ai-hub-content">
-                    <div class="ai-hub-title">Recruiter Outreach Email</div>
-                    <div class="ai-hub-sub">Direct cold email to hiring manager</div>
-                  </div>
-                </div>
-                <button id="ai-hub-btn-cold-email" class="ai-hub-action-btn">
-                  <span>🚀</span><span>Draft Recruiter Email</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- 3. Bottom Dashboard Link -->
-            <div class="ai-hub-footer">
-              <a href="https://ai-job-finder-alpha.vercel.app" target="_blank" class="ai-hub-footer-link" id="ai-hub-open-dashboard">
-                <span>🔍</span><span>Open AI Job Finder Dashboard ↗</span>
-              </a>
-            </div>
-          </div>
-
-        </div>
+          <div id="tab-autofill" class="ai-sb-tab-content active">${window.createCopilotWorkspace()}</div>
 
         <!-- TAB 2: Profile Customization UI & Resume Management -->
         <div id="tab-profile" class="ai-sb-tab-content">
           <!-- CV / Resume Manager Card -->
           <div class="ai-cv-card">
             <div class="ai-cv-header">
-              <div style="font-size: 12.5px; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 6px;">
+              <div style="font-size: 12.5px; font-weight: 700; color: var(--cp-ink); display: flex; align-items: center; gap: 6px;">
                 <span>📄</span><span>Resume / CV Management</span>
               </div>
               <span id="ai-cv-status-badge" class="ai-cv-badge missing">No CV Uploaded</span>
@@ -254,7 +92,7 @@
               </div>
             </div>
             <div class="ai-cv-btn-row">
-              <button id="ai-btn-sync-cv" class="ai-cv-btn ai-cv-btn-sync" title="1-Click sync your active resume from the AI Job Finder web app">
+              <button id="ai-btn-sync-cv" class="ai-cv-btn ai-cv-btn-sync" title="Refresh your saved profile and check for an uploaded resume">
                 <span>🔄</span><span>Sync from Web</span>
               </button>
               <button id="ai-btn-upload-cv" class="ai-cv-btn ai-cv-btn-upload" title="Upload a PDF/DOCX resume directly to the Copilot">
@@ -264,25 +102,19 @@
             </div>
           </div>
 
-          <!-- Auto-Sync Info Banner -->
-          <div class="ai-profile-sync-banner">
-            <span style="font-size: 14px;">ℹ️</span>
-            <div>
-              <strong>Self-Learning Autofill:</strong> Information here synchronizes with your profile and application forms automatically. When you correct fields on forms, your Copilot brain remembers your preferences.
-            </div>
-          </div>
+          <div id="ai-profile-sync-status" class="ai-profile-sync-banner" role="status" aria-live="polite">Open this tab to load your saved profile.</div>
 
           <!-- Skills Card -->
           <div class="ai-sb-card">
             <div class="ai-sb-card-title">
               <span>⚡ Extracted Skills</span>
-              <span style="font-size: 10px; color: #38bdf8;">Gemini AI Parsed</span>
+              <span style="font-size: 10px; color: var(--cp-green);">Gemini AI Parsed</span>
             </div>
-            <p style="font-size: 11px; color: #94a3b8; margin-bottom: 8px;">
+            <p style="font-size: 11px; color: var(--cp-muted); margin-bottom: 8px;">
               These skills autofill into ATS skill keywords & questionnaire fields.
             </p>
             <div id="ai-profile-skills-list" class="ai-skills-chips">
-              <div style="font-size: 11px; color: #64748b; padding: 4px 0;">No skills extracted yet. Upload/sync your CV.</div>
+              <div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No skills extracted yet. Upload/sync your CV.</div>
             </div>
             <div class="ai-skill-input-row">
               <input id="ai-skill-new-input" class="ai-sb-input" placeholder="Add custom skill (e.g. Docker)..." />
@@ -296,7 +128,7 @@
               <span>💼 Work Experience</span>
             </div>
             <div id="ai-profile-exp-list">
-              <div style="font-size: 11px; color: #64748b; padding: 4px 0;">No experience entries extracted.</div>
+              <div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No experience entries extracted.</div>
             </div>
           </div>
 
@@ -306,7 +138,7 @@
               <span>🎓 Education</span>
             </div>
             <div id="ai-profile-edu-list">
-              <div style="font-size: 11px; color: #64748b; padding: 4px 0;">No education entries extracted.</div>
+              <div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No education entries extracted.</div>
             </div>
           </div>
 
@@ -432,8 +264,8 @@
 
           <!-- Server Connection Settings -->
           <div class="ai-settings-card">
-            <div style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">Server Configuration</div>
-            <div style="font-size: 10.5px; color: #64748b; margin-bottom: 8px;">Configure backend API server for local dev or live cloud production deployment.</div>
+            <div style="font-size: 11px; font-weight: 700; color: var(--cp-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">Server Configuration</div>
+            <div style="font-size: 10.5px; color: var(--cp-muted); margin-bottom: 8px;">Configure backend API server for local dev or live cloud production deployment.</div>
             <div style="display: flex; gap: 6px;">
               <input id="ai-api-base-url" class="ai-sb-input" value="https://ai-job-finder-7dr8.onrender.com" placeholder="https://ai-job-finder-7dr8.onrender.com" style="font-size: 11px;" />
               <button id="ai-btn-save-api-url" class="ai-sb-btn ai-sb-btn-secondary" style="padding: 0 12px; white-space: nowrap; font-size: 11px;">Save</button>
@@ -451,14 +283,14 @@
               <span>🎯 ATS Resume Match</span>
               <span id="ai-ats-score-badge" class="ai-score-badge" style="display: none;">0%</span>
             </div>
-            <p style="font-size: 11px; color: #94a3b8; line-height: 1.4; margin-bottom: 12px;">
+            <p style="font-size: 11px; color: var(--cp-muted); line-height: 1.4; margin-bottom: 12px;">
               Scans role requirements against your resume &amp; active persona to calculate pass-rate and detect missing keyword gaps.
             </p>
 
             <div class="ai-job-context-bar" style="background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
               <div style="overflow: hidden; padding-right: 8px;">
-                <div id="ai-ats-target-role" style="font-size: 12px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Target Role</div>
-                <div id="ai-ats-target-company" style="font-size: 10.5px; color: #38bdf8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Target Company</div>
+                <div id="ai-ats-target-role" style="font-size: 12px; font-weight: 700; color: var(--cp-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Target Role</div>
+                <div id="ai-ats-target-company" style="font-size: 10.5px; color: var(--cp-green); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Target Company</div>
               </div>
               <button id="ai-btn-calc-match" class="ai-sb-btn ai-sb-btn-primary" style="padding: 6px 12px; font-size: 11px; font-weight: 700; flex-shrink: 0;">
                 <span>⚡</span><span>Analyze Match</span>
@@ -474,14 +306,14 @@
                   <span class="ai-ats-score-label">MATCH</span>
                 </div>
                 <div class="ai-ats-score-summary">
-                  <div id="ai-ats-status-text" style="font-size: 13px; font-weight: 700; color: #f8fafc;">Scanning Job...</div>
-                  <div id="ai-ats-stats-sub" style="font-size: 11px; color: #94a3b8; margin-top: 2px;">0 of 0 core skills aligned</div>
+                  <div id="ai-ats-status-text" style="font-size: 13px; font-weight: 700; color: var(--cp-ink);">Scanning Job...</div>
+                  <div id="ai-ats-stats-sub" style="font-size: 11px; color: var(--cp-muted); margin-top: 2px;">0 of 0 core skills aligned</div>
                 </div>
               </div>
 
               <!-- Keyword Chips Section -->
               <div style="margin-top: 12px;">
-                <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #10b981; letter-spacing: 0.04em; margin-bottom: 6px;">
+                <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--cp-green); letter-spacing: 0.04em; margin-bottom: 6px;">
                   ✓ Matched Keywords (<span id="ai-matched-count">0</span>)
                 </div>
                 <div id="ai-matched-chips" class="ai-keyword-chips-container">
@@ -490,7 +322,7 @@
               </div>
 
               <div style="margin-top: 12px;">
-                <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #f59e0b; letter-spacing: 0.04em; margin-bottom: 6px;">
+                <div style="font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--cp-warning); letter-spacing: 0.04em; margin-bottom: 6px;">
                   ⚠ Missing / Recommended Keywords (<span id="ai-missing-count">0</span>)
                 </div>
                 <div id="ai-missing-chips" class="ai-keyword-chips-container">
@@ -500,7 +332,7 @@
 
               <!-- Actionable Advice Card -->
               <div id="ai-ats-advice-box" class="ai-advice-card" style="margin-top: 12px;">
-                <div style="font-size: 11px; font-weight: 700; color: #38bdf8; margin-bottom: 4px;">💡 Optimization Advice</div>
+                <div style="font-size: 11px; font-weight: 700; color: var(--cp-green); margin-bottom: 4px;">💡 Optimization Advice</div>
                 <div id="ai-ats-advice-text" style="font-size: 11px; color: #cbd5e1; line-height: 1.4;">
                   Analyze the job to get tailored keyword placement guidance.
                 </div>
@@ -514,7 +346,7 @@
               <span>🚀 Recruiter Email &amp; Cold Outreach</span>
               <span id="ai-email-source-badge" style="display: none; font-size: 9.5px; padding: 2px 7px; border-radius: 9999px; background: rgba(16, 185, 129, 0.15); color: #34d399; font-weight: 600;">Verified</span>
             </div>
-            <p style="font-size: 11px; color: #94a3b8; line-height: 1.4; margin-bottom: 12px;">
+            <p style="font-size: 11px; color: var(--cp-muted); line-height: 1.4; margin-bottom: 12px;">
               Find hiring contact, draft a high-converting cold email tailored to this role, and send directly from this sidebar with your CV attached.
             </p>
 
@@ -522,12 +354,12 @@
             <div class="ai-sb-form-group" style="margin-bottom: 10px;">
               <label class="ai-sb-label">Recruiter / Hiring Contact Email</label>
               <div style="display: flex; gap: 6px; width: 100%;">
-                <input id="ai-recruiter-email" class="ai-sb-input" placeholder="recruiter@company.com" style="flex: 1 1 0; min-width: 0; width: auto; height: 34px; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 0 10px; font-size: 11.5px;" />
-                <button id="ai-btn-find-email" class="ai-sb-btn" style="height: 34px; box-sizing: border-box; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; border-radius: 6px; padding: 0 12px; font-size: 11px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; flex-shrink: 0; width: auto;">
+                <input id="ai-recruiter-email" class="ai-sb-input" placeholder="recruiter@company.com" style="flex: 1 1 0; min-width: 0; width: auto; height: 34px; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: var(--cp-ink); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 0 10px; font-size: 11.5px;" />
+                <button id="ai-btn-find-email" class="ai-sb-btn" style="height: 34px; box-sizing: border-box; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: var(--cp-green); border-radius: 6px; padding: 0 12px; font-size: 11px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; flex-shrink: 0; width: auto;">
                   <span>🔍</span><span>Find Email</span>
                 </button>
               </div>
-              <div id="ai-email-hint" style="font-size: 10px; color: #64748b; margin-top: 3px;">Enter recruiter email or click Find Email to auto-discover.</div>
+              <div id="ai-email-hint" style="font-size: 10px; color: var(--cp-muted); margin-top: 3px;">Enter recruiter email or click Find Email to auto-discover.</div>
             </div>
 
             <!-- Generate Cold Email Button -->
@@ -540,16 +372,16 @@
             <!-- Subject Line Input -->
             <div class="ai-sb-form-group" style="margin-bottom: 10px;">
               <label class="ai-sb-label">Email Subject</label>
-              <input id="ai-outreach-subject" class="ai-sb-input" placeholder="Application: Software Engineer – Your Name" style="width: 100%; box-sizing: border-box; height: 34px; background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 0 10px; font-size: 11.5px; display: block;" />
+              <input id="ai-outreach-subject" class="ai-sb-input" placeholder="Application: Software Engineer – Your Name" style="width: 100%; box-sizing: border-box; height: 34px; background: rgba(15, 23, 42, 0.85); color: var(--cp-ink); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; padding: 0 10px; font-size: 11.5px; display: block;" />
             </div>
 
             <!-- Email Body Textarea -->
             <div class="ai-sb-form-group" style="margin-bottom: 10px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                 <label class="ai-sb-label" style="margin-bottom: 0;">Email Body (Editable)</label>
-                <span id="ai-outreach-word-count" style="font-size: 10px; color: #94a3b8; font-weight: 500;">0 words</span>
+                <span id="ai-outreach-word-count" style="font-size: 10px; color: var(--cp-muted); font-weight: 500;">0 words</span>
               </div>
-              <textarea id="ai-outreach-body" class="ai-sb-textarea" rows="7" placeholder="Click 'Generate Cold Email' or write your message here..." style="width: 100%; min-width: 100%; max-width: 100%; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; min-height: 140px; display: block; resize: vertical;"></textarea>
+              <textarea id="ai-outreach-body" class="ai-sb-textarea" rows="7" placeholder="Click 'Generate Cold Email' or write your message here..." style="width: 100%; min-width: 100%; max-width: 100%; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: var(--cp-ink); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; min-height: 140px; display: block; resize: vertical;"></textarea>
             </div>
 
             <!-- Email Action Buttons -->
@@ -563,7 +395,7 @@
                 <button id="ai-btn-gmail-outreach" class="ai-sb-btn" style="flex: 1 1 0; height: 34px; box-sizing: border-box; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.3); color: #f87171; border-radius: 6px; padding: 0 10px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;">
                   <span>✉️</span><span>Open in Gmail</span>
                 </button>
-                <button id="ai-btn-copy-outreach" class="ai-sb-btn" style="flex: 1 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #f8fafc; border-radius: 6px; padding: 0 14px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;">
+                <button id="ai-btn-copy-outreach" class="ai-sb-btn" style="flex: 1 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: var(--cp-ink); border-radius: 6px; padding: 0 14px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;">
                   <span>📋</span><span>Copy</span>
                 </button>
               </div>
@@ -579,9 +411,9 @@
           <div class="ai-sb-card">
             <div class="ai-sb-card-title">
               <span>📄 Tailored Cover Letter</span>
-              <span id="ai-letter-persona-badge" style="font-size: 10px; padding: 2px 8px; border-radius: 9999px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-weight: 600;">Full-Stack</span>
+              <span id="ai-letter-persona-badge" style="font-size: 10px; padding: 2px 8px; border-radius: 9999px; background: rgba(56, 189, 248, 0.15); color: var(--cp-green); font-weight: 600;">Full-Stack</span>
             </div>
-            <p style="font-size: 11px; color: #94a3b8; line-height: 1.4; margin-bottom: 12px;">
+            <p style="font-size: 11px; color: var(--cp-muted); line-height: 1.4; margin-bottom: 12px;">
               Generates a tailored, corporate-standard 3-paragraph letter highlighting your verified projects and skills.
             </p>
 
@@ -595,9 +427,9 @@
             <div class="ai-sb-form-group" style="margin-bottom: 10px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                 <label class="ai-sb-label" style="margin-bottom: 0;">Cover Letter (Live Editable)</label>
-                <span id="ai-cover-letter-stats" style="font-size: 10px; color: #94a3b8; font-weight: 500;">0 words • 0 chars</span>
+                <span id="ai-cover-letter-stats" style="font-size: 10px; color: var(--cp-muted); font-weight: 500;">0 words • 0 chars</span>
               </div>
-              <textarea id="ai-cover-letter-text" class="ai-sb-textarea" rows="13" placeholder="Click 'Generate Tailored Letter' to create your customized cover letter..." style="width: 100%; min-width: 100%; max-width: 100%; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; min-height: 220px; display: block; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;"></textarea>
+              <textarea id="ai-cover-letter-text" class="ai-sb-textarea" rows="13" placeholder="Click 'Generate Tailored Letter' to create your customized cover letter..." style="width: 100%; min-width: 100%; max-width: 100%; box-sizing: border-box; background: rgba(15, 23, 42, 0.85); color: var(--cp-ink); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; min-height: 220px; display: block; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;"></textarea>
             </div>
 
             <!-- Action Toolbar (Direct PDF Download, Clean Print, TXT, Copy) -->
@@ -605,13 +437,13 @@
               <button id="ai-btn-pdf-cover-letter" class="ai-sb-btn" style="flex: 1.1 1 0; height: 34px; box-sizing: border-box; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399; border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Direct 1-Click PDF Download: company_role_CoverLetter.pdf">
                 <span>📥</span><span>PDF</span>
               </button>
-              <button id="ai-btn-print-cover-letter" class="ai-sb-btn" style="flex: 0.9 1 0; height: 34px; box-sizing: border-box; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #38bdf8; border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Clean Print Preview (No browser headers/footers)">
+              <button id="ai-btn-print-cover-letter" class="ai-sb-btn" style="flex: 0.9 1 0; height: 34px; box-sizing: border-box; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: var(--cp-green); border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Clean Print Preview (No browser headers/footers)">
                 <span>🖨️</span><span>Print</span>
               </button>
-              <button id="ai-btn-txt-cover-letter" class="ai-sb-btn" style="flex: 0.8 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #f8fafc; border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Download as plain text">
+              <button id="ai-btn-txt-cover-letter" class="ai-sb-btn" style="flex: 0.8 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: var(--cp-ink); border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Download as plain text">
                 <span>📄</span><span>.TXT</span>
               </button>
-              <button id="ai-btn-copy-cover-letter" class="ai-sb-btn" style="flex: 0.8 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: #f8fafc; border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Copy to clipboard">
+              <button id="ai-btn-copy-cover-letter" class="ai-sb-btn" style="flex: 0.8 1 0; height: 34px; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); color: var(--cp-ink); border-radius: 6px; padding: 0 8px; font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;" title="Copy to clipboard">
                 <span>📋</span><span>Copy</span>
               </button>
             </div>
@@ -621,6 +453,7 @@
     `;
 
     mountTarget.appendChild(sidebar);
+    window.mountCopilotWorkspace();
 
     // Host focus-trap & inert immunity:
     // Prevents LinkedIn Artdeco modal or other portals from adding aria-hidden or inert to the Copilot
@@ -685,6 +518,30 @@
 
       window.dispatchEvent(new Event('resize'));
     });
+
+    window.addEventListener('copilot-account-changed', event => {
+      initialProfileStateString = '';
+      ++profileLoadSequence;
+      for (const input of sidebar.querySelectorAll('#tab-profile [id^="prof-"]:is(input,select)')) input.value = '';
+      renderSkillsUI(); renderExperienceUI(); renderEducationUI();
+      document.getElementById('ai-cv-filename').textContent = 'No file attached';
+      document.getElementById('ai-cv-meta').textContent = '';
+      const badge = document.getElementById('ai-cv-status-badge');
+      badge.className = 'ai-cv-badge missing';
+      badge.textContent = 'Resume not checked';
+      checkProfileDirtyState();
+      document.getElementById('ai-profile-sync-status').textContent = 'Open your signed-in dashboard to sync your profile.';
+      if (event.detail?.signedIn && sidebar.querySelector('#tab-profile.active')) loadProfileIntoForm();
+    });
+
+    for (const field of ['company', 'role']) {
+      document.getElementById('ai-job-' + field).addEventListener('change', event => {
+        window.correctJobIdentity(field, event.target.value);
+        extractJobDetails();
+      });
+    }
+    window.addEventListener('copilot-opened', () => extractJobDetails());
+    window.addEventListener('copilot-job-changed', () => extractJobDetails());
 
     // Tab switching
     sidebar.querySelectorAll('.ai-sb-tab-btn').forEach(btn => {
@@ -803,25 +660,7 @@
     document.getElementById('ai-btn-save-profile')?.addEventListener('click', () => saveProfileFromForm());
 
     // CV / Resume Management Listeners
-    document.getElementById('ai-btn-sync-cv')?.addEventListener('click', async () => {
-      const btn = document.getElementById('ai-btn-sync-cv');
-      const origHtml = btn.innerHTML;
-      btn.innerHTML = '<span>⏳</span><span>Syncing...</span>';
-      try {
-        const res = await safeMsg({ action: 'SYNC_CV_FROM_WEB' });
-        btn.innerHTML = origHtml;
-        if (res?.success) {
-          showToast('✓ Synced active CV and profile from web!', 'success');
-          await loadProfileIntoForm();
-          refreshAuditList();
-        } else {
-          showToast(res?.error || 'Failed to sync CV from web dashboard', 'error');
-        }
-      } catch (err) {
-        btn.innerHTML = origHtml;
-        showToast('Error syncing CV: ' + err.message, 'error');
-      }
-    });
+    document.getElementById('ai-btn-sync-cv')?.addEventListener('click', () => loadProfileIntoForm(true));
 
     document.getElementById('ai-btn-upload-cv')?.addEventListener('click', () => {
       document.getElementById('ai-cv-file-input')?.click();
@@ -830,7 +669,7 @@
     document.getElementById('ai-cv-file-input')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      showToast(`Uploading & parsing ${file.name} with Gemini AI...`, 'info', 5000);
+      showToast(`Uploading ${file.name}...`, 'info', 5000);
       const reader = new FileReader();
       reader.onload = async () => {
         try {
@@ -839,7 +678,7 @@
             payload: { base64: reader.result, filename: file.name }
           });
           if (res?.success) {
-            showToast(`✓ Parsed ${res.skills?.length || 0} skills & experience from ${file.name}!`, 'success');
+            showToast(res.message || `Uploaded ${file.name}`, 'success');
             await loadProfileIntoForm();
             refreshAuditList();
           } else {
@@ -944,6 +783,7 @@
     // Copy Cover Letter
     document.getElementById('ai-btn-copy-cover-letter')?.addEventListener('click', () => copyCoverLetter());
 
+    mountedSidebar = sidebar;
     // Initial audit & load
     refreshAuditList();
     checkAndDisplayErrors();
@@ -951,11 +791,8 @@
 
   // 10. Side-by-side Page Fitting & Sidebar State Management
   function setSidebarState(open, tabName = null) {
-    let sidebar = document.getElementById('ai-copilot-sidebar');
-    if (!sidebar && open) {
-      injectSidebar();
-      sidebar = document.getElementById('ai-copilot-sidebar');
-    }
+    if (open) injectSidebar();
+    const sidebar = mountedSidebar;
     sidebarOpen = !!open;
 
     if (sidebar && document.documentElement) {
@@ -971,6 +808,7 @@
       document.documentElement.classList.add('ai-copilot-sidebar-open');
       document.body?.classList.add('ai-copilot-sidebar-open');
       sidebar?.classList.add('open');
+      window.dispatchEvent(new Event('copilot-opened'));
 
       if (tabName) {
         const btn = document.querySelector(`.ai-sb-tab-btn[data-tab="${tabName}"]`);
@@ -1011,7 +849,7 @@
     const container = document.getElementById('ai-profile-skills-list');
     if (!container) return;
     if (!skills || skills.length === 0) {
-      container.innerHTML = '<div style="font-size: 11px; color: #64748b; padding: 4px 0;">No skills extracted yet. Upload or sync your CV.</div>';
+      container.innerHTML = '<div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No skills extracted yet. Upload or sync your CV.</div>';
       return;
     }
     container.innerHTML = skills.map(s => `
@@ -1040,7 +878,7 @@
     const container = document.getElementById('ai-profile-exp-list');
     if (!container) return;
     if (!experiences || experiences.length === 0) {
-      container.innerHTML = '<div style="font-size: 11px; color: #64748b; padding: 4px 0;">No experience entries extracted yet.</div>';
+      container.innerHTML = '<div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No experience entries extracted yet.</div>';
       return;
     }
     container.innerHTML = experiences.map(exp => `
@@ -1058,7 +896,7 @@
     const container = document.getElementById('ai-profile-edu-list');
     if (!container) return;
     if (!educationList || educationList.length === 0) {
-      container.innerHTML = '<div style="font-size: 11px; color: #64748b; padding: 4px 0;">No education entries extracted yet.</div>';
+      container.innerHTML = '<div style="font-size: 11px; color: var(--cp-muted); padding: 4px 0;">No education entries extracted yet.</div>';
       return;
     }
     container.innerHTML = educationList.map(edu => `
@@ -1111,54 +949,40 @@
     saveBtn.style.boxShadow = isDirty ? '0 0 0 2px rgba(99,102,241,0.4)' : 'none';
   }
 
-  async function loadProfileIntoForm() {
-    const res = await safeMsg({ action: 'GET_PROFILE' });
-    if (!res?.success || !res.profile) return;
+  let profileLoadSequence = 0;
+  async function loadProfileIntoForm(refresh = false) {
+    let sequence = ++profileLoadSequence;
+    const status = document.getElementById('ai-profile-sync-status');
+    if (!status) return;
+    status.textContent = 'Loading your saved profile…';
+    const read = () => safeMsg({ action: 'GET_PROFILE', payload: { freshOnly: refresh } });
+    if (refresh) {
+      const active = await chrome.runtime.sendMessage({ action: 'AUTO_SYNC_TOKEN', payload: { activeOnly: true } }).catch(() => null);
+      if (active && !active.success && !active.noDashboard) {
+        status.textContent = active.error || 'Sign in on the open dashboard and sync again.';
+        return;
+      }
+      sequence = ++profileLoadSequence;
+    }
+    let res = await read();
+    if (res?.needsLogin) {
+      // Account-change notifications invalidate old profile responses while connecting.
+      const session = await chrome.runtime.sendMessage({ action: 'AUTO_SYNC_TOKEN' }).catch(() => null);
+      if (session?.success) sequence = ++profileLoadSequence;
+      res = session?.success ? await read() : session;
+    }
+    if (sequence !== profileLoadSequence) return;
+    if (!res?.success || !res.profile) {
+      status.textContent = res?.error || 'Could not load your profile. Open the signed-in dashboard and try Sync from Web.';
+      return;
+    }
+    const epoch = window.__copilotAccountEpoch || 0;
     const p = res.profile;
     cachedProfile = p;
-
-    // 1. Fetch CV Metadata & Render CV Card with exact filename
-    try {
-      const cvRes = await safeMsg({ action: 'GET_CV_DATA' });
-      const cvData = cvRes?.resumeData || cvRes?.cvData || (p.hasResumePdf ? p : null);
-      const statusBadge = document.getElementById('ai-cv-status-badge');
-      const filenameEl = document.getElementById('ai-cv-filename');
-      const metaEl = document.getElementById('ai-cv-meta');
-
-      const filename = cvData?.resumeFilename || p.resumeFilename || (cvData?.hasResumePdf || p.hasResumePdf ? 'resume.pdf' : '');
-      if (filename && (cvData?.hasResumePdf || p.hasResumePdf)) {
-        if (statusBadge) {
-          statusBadge.className = 'ai-cv-badge synced';
-          statusBadge.textContent = '✓ Ready to Attach';
-        }
-        if (filenameEl) filenameEl.textContent = filename;
-        if (metaEl) {
-          const dateStr = cvData?.resumeUploadedAt ? new Date(cvData.resumeUploadedAt).toLocaleDateString() : 'Active';
-          metaEl.textContent = `Attached: ${filename} • Auto-attaches to ATS file dropzones`;
-        }
-      } else {
-        if (statusBadge) {
-          statusBadge.className = 'ai-cv-badge missing';
-          statusBadge.textContent = 'No CV Attached';
-        }
-        if (filenameEl) filenameEl.textContent = 'No resume uploaded';
-        if (metaEl) metaEl.textContent = 'Upload a PDF/DOCX or sync from your web dashboard';
-      }
-    } catch (_) { }
-
-    // 2. Render Skills, Experience, Education
+    status.textContent = res.isLocal ? 'Showing your saved offline profile.' : 'Profile synced from JobFinder.';
     renderSkillsUI(p.skills || []);
     renderExperienceUI(p.workExperience || []);
     renderEducationUI(p.education || []);
-
-    // 3. Load API Base URL
-    try {
-      const apiSettings = await safeMsg({ action: 'GET_API_SETTINGS' });
-      const apiInput = document.getElementById('ai-api-base-url');
-      if (apiInput && apiSettings?.apiBase) {
-        apiInput.value = apiSettings.apiBase;
-      }
-    } catch (_) { }
 
     const setVal = (id, val) => {
       const el = document.getElementById(id);
@@ -1219,6 +1043,49 @@
         }
       });
     }
+    // Resume availability is independent of the saved profile.
+    try {
+      const cvRes = await safeMsg({ action: refresh ? 'SYNC_CV_FROM_WEB' : 'GET_CV_DATA' });
+      if (sequence !== profileLoadSequence || epoch !== (window.__copilotAccountEpoch || 0)) return;
+      if (!cvRes?.success) {
+        status.textContent += ' ' + (cvRes?.error || 'Could not check the resume.');
+        return;
+      }
+      const cvData = cvRes?.resumeData || cvRes?.cvData || (p.hasResumePdf ? p : null);
+      const statusBadge = document.getElementById('ai-cv-status-badge');
+      const filenameEl = document.getElementById('ai-cv-filename');
+      const metaEl = document.getElementById('ai-cv-meta');
+
+      const filename = cvData?.resumeFilename || p.resumeFilename || (cvData?.hasResumePdf || p.hasResumePdf ? 'resume.pdf' : '');
+      if (filename && (cvData?.hasResumePdf || p.hasResumePdf)) {
+        if (statusBadge) {
+          statusBadge.className = 'ai-cv-badge synced';
+          statusBadge.textContent = '✓ Ready to Attach';
+        }
+        if (filenameEl) filenameEl.textContent = filename;
+        if (metaEl) {
+          metaEl.textContent = cvRes.isLocal ? 'Using the resume uploaded in this extension.' : 'Ready for application forms.';
+        }
+      } else {
+        if (statusBadge) {
+          statusBadge.className = 'ai-cv-badge missing';
+          statusBadge.textContent = 'No CV Attached';
+        }
+        if (filenameEl) filenameEl.textContent = 'No resume uploaded';
+        if (metaEl) metaEl.textContent = 'Upload a PDF/DOCX or sync from your web dashboard';
+      }
+    } catch (_) { }
+
+    // Load the backend setting for this account.
+    try {
+      const apiSettings = await safeMsg({ action: 'GET_API_SETTINGS' });
+      if (sequence !== profileLoadSequence || epoch !== (window.__copilotAccountEpoch || 0)) return;
+      const apiInput = document.getElementById('ai-api-base-url');
+      if (apiInput && apiSettings?.apiBase) {
+        apiInput.value = apiSettings.apiBase;
+      }
+    } catch (_) { }
+
   }
 
   async function saveProfileFromForm() {
@@ -1366,7 +1233,7 @@
 
     if (cachedBrainRules.length === 0) {
       container.innerHTML = `
-        <div style="font-size: 11px; color: #64748b; text-align: center; padding: 20px 0;">
+        <div style="font-size: 11px; color: var(--cp-muted); text-align: center; padding: 20px 0;">
           No learned rules yet. When you edit custom fields on job forms, the Copilot will remember them here.
         </div>
       `;

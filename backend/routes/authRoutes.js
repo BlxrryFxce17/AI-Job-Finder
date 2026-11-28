@@ -77,6 +77,7 @@ router.get('/google/callback', async (req, res) => {
       user.name = name;
     }
     if (user.deleting) return res.status(409).send('Account deletion is in progress.');
+    require('../utils/gmailReadAccess').afterConsent(user, tokens);
     user.googleRefreshToken = tokens.refresh_token || user.googleRefreshToken;
     user.googleAccessToken = tokens.access_token;
     user.googleTokenExpiry = tokens.expiry_date;

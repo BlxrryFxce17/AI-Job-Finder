@@ -25,29 +25,35 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnLogJobCurrentTab = document.getElementById('btnLogJobCurrentTab');
   const toggleFloatingWidget = document.getElementById('toggleFloatingWidget');
 
-  btnOpenSidebarCurrentTab?.addEventListener('click', async () => {
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!activeTab || !activeTab.id) return;
+  btnOpenSidebarCurrentTab.addEventListener('click', async () => {
+    btnOpenSidebarCurrentTab.disabled = true;
     try {
-      await chrome.tabs.sendMessage(activeTab.id, { action: 'OPEN_SIDEBAR' });
-      window.close();
-    } catch (err) {
-      try {
-        await chrome.scripting.executeScript({
-          target: { tabId: activeTab.id, allFrames: true },
-          files: ['content.js']
-        });
-        await chrome.scripting.insertCSS({
-          target: { tabId: activeTab.id, allFrames: true },
-          files: ['content.css']
-        });
-        setTimeout(async () => {
-          await chrome.tabs.sendMessage(activeTab.id, { action: 'OPEN_SIDEBAR' });
-          window.close();
-        }, 250);
-      } catch (injectErr) {
-        showNotice('Please refresh your job application tab to open the sidebar.', 'warning');
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.id != null && (!tab.url || /^(https?|file):/i.test(tab.url))) {
+        const openInPage = () => chrome.tabs.sendMessage(tab.id, { action: 'OPEN_SIDEBAR' }, { frameId: 0 });
+        let opened = await openInPage().catch(() => null);
+        if (!opened?.opened) {
+          // Tabs that were already open before installation may have no listener.
+          const target = { tabId: tab.id, frameIds: [0] };
+          const scripts = chrome.runtime.getManifest().content_scripts[0];
+          try {
+            await chrome.scripting.insertCSS({ target, files: scripts.css });
+            await chrome.scripting.executeScript({ target, files: scripts.js });
+            opened = await openInPage();
+          } catch { /* Some browser-managed pages also have https or file URLs. */ }
+        }
+        if (opened?.opened) { window.close(); return; }
       }
+      // The browser owns pages such as New Tab and Settings. Open the same workspace independently.
+      const url = chrome.runtime.getURL('workspace.html');
+      const existing = (await chrome.tabs.query({ currentWindow: true })).find(tab => tab.url === url);
+      if (existing) await chrome.tabs.update(existing.id, { active: true });
+      else await chrome.tabs.create({ url });
+      window.close();
+    } catch (error) {
+      showNotice(error.message || 'Could not open Copilot. Please try again.', 'error');
+    } finally {
+      btnOpenSidebarCurrentTab.disabled = false;
     }
   });
 
@@ -76,40 +82,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     manualTokenBox.style.display = manualTokenBox.style.display === 'block' ? 'none' : 'block';
   });
 
-  // Save manual token
   btnSaveManualToken.addEventListener('click', async () => {
-    const val = tokenInput.value.trim();
-    if (!val) {
-      showNotice('Please enter a valid token', 'error');
-      return;
-    }
-    const res = await chrome.runtime.sendMessage({ action: 'SAVE_TOKEN', payload: { token: val } });
-    if (res?.success) {
-      showNotice('Token saved! Verifying connection...', 'success');
+    const token = tokenInput.value.trim();
+    if (!token) return showNotice('Enter a token to connect your account.', 'error');
+    try {
+      await chrome.runtime.sendMessage({ action: 'SAVE_TOKEN', payload: { token } });
+      tokenInput.value = '';
       manualTokenBox.style.display = 'none';
-      await init();
+      await init('manual');
+    } catch (error) {
+      showNotice(error.message, 'error');
     }
   });
 
-  // Auto-sync token from active web app session
-  btnAutoSync.addEventListener('click', async () => {
-    btnAutoSync.disabled = true;
-    btnAutoSync.textContent = 'Syncing...';
-    try {
-      const res = await chrome.runtime.sendMessage({ action: 'AUTO_SYNC_TOKEN' });
-      if (res?.success) {
-        showNotice('✓ Synced account from web app!', 'success');
-        await init();
-      } else {
-        showNotice(res?.error || 'Could not find active session on web app', 'error', 5000);
-      }
-    } catch (err) {
-      showNotice('Sync error: ' + err.message, 'error');
-    } finally {
-      btnAutoSync.disabled = false;
-      btnAutoSync.innerHTML = '<span>🔄</span><span>Auto-Sync Token from Web App</span>';
-    }
-  });
+  btnAutoSync.addEventListener('click', () => init('retry'));
 
   // 1-Click Autofill Active Page
   btnAutofillCurrentTab.addEventListener('click', async () => {
@@ -199,50 +185,41 @@ document.addEventListener('DOMContentLoaded', async () => {
     return slug.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   }
 
-  // Initializer
-  async function init() {
+  async function init(mode = 'open') {
     statusBadge.className = 'status-badge offline';
-    statusText.textContent = 'Connecting...';
+    statusText.textContent = 'Syncing profile…';
+    profileSection.style.display = 'none';
+    actionsSection.style.display = 'none';
+    authSection.style.display = 'none';
+    noticeBanner.style.display = 'none';
+    btnAutoSync.disabled = true;
 
-    const statusRes = await chrome.runtime.sendMessage({ action: 'GET_STATUS' });
-
-    if (!statusRes?.success) {
-      statusBadge.className = 'status-badge offline';
-      statusText.textContent = 'Backend Offline';
-      authSection.style.display = 'block';
-      profileSection.style.display = 'none';
-      actionsSection.style.display = 'none';
-      return;
-    }
-
-    if (!statusRes.authenticated) {
-      // Try silent auto-sync from localhost:5173
-      const syncAttempt = await chrome.runtime.sendMessage({ action: 'AUTO_SYNC_TOKEN' });
-      if (syncAttempt?.success) {
-        return init(); // Re-run with synced token
+    const syncTab = activeOnly => chrome.runtime.sendMessage({ action: 'AUTO_SYNC_TOKEN', payload: { activeOnly } });
+    const readProfile = () => chrome.runtime.sendMessage({ action: 'GET_PROFILE', payload: { freshOnly: true } });
+    try {
+      // The dashboard in focus is authoritative, even when a previous token still works.
+      let session;
+      if (mode !== 'manual') {
+        session = await syncTab(true);
+        if (!session?.success && !session?.noDashboard) throw new Error(session?.error || 'Could not read your dashboard session.');
+      }
+      if (mode === 'retry' && session?.noDashboard) {
+        session = await syncTab(false);
+        if (!session?.success && !session?.noDashboard) throw new Error(session?.error);
+      }
+      let result = await readProfile();
+      if (result?.needsLogin && mode === 'open' && session?.noDashboard) {
+        const recovered = await syncTab(false);
+        if (!recovered?.success) throw new Error(recovered?.error || result.error);
+        result = await readProfile();
+      }
+      if (!result?.success || result.isLocal || !result.profile) {
+        throw new Error(result?.error || 'Could not load your saved profile. Try syncing again.');
       }
 
-      statusBadge.className = 'status-badge offline';
-      statusText.textContent = 'Not Synced';
-      authSection.style.display = 'block';
-      profileSection.style.display = 'none';
-      actionsSection.style.display = 'none';
-      return;
-    }
-
-    // Authenticated & Connected!
-    statusBadge.className = 'status-badge online';
-    statusText.textContent = 'Connected (v1.0)';
-    authSection.style.display = 'none';
-    profileSection.style.display = 'block';
-    actionsSection.style.display = 'block';
-
-    // Load candidate profile
-    const profileRes = await chrome.runtime.sendMessage({ action: 'GET_PROFILE' });
-    if (profileRes?.success && profileRes.profile) {
-      const p = profileRes.profile;
-      profileName.textContent = p.fullName || 'Candidate';
-      profileRole.textContent = p.title || `${p.experienceLevel || 'Mid'} Software Engineer`;
+      const p = result.profile;
+      profileName.textContent = p.fullName || 'Name not set';
+      profileRole.textContent = p.title || 'Job title not set';
       profileEmail.textContent = p.email || 'Email not set';
       profilePhone.textContent = p.phone || 'Phone not set';
 
@@ -263,6 +240,16 @@ document.addEventListener('DOMContentLoaded', async () => {
           skillsContainer.appendChild(chip);
         });
       }
+      profileSection.style.display = 'block';
+      actionsSection.style.display = 'block';
+      statusBadge.className = 'status-badge online';
+      statusText.textContent = 'Profile synced';
+    } catch (error) {
+      statusText.textContent = 'Sync needed';
+      authSection.style.display = 'block';
+      showNotice(error.message || 'Profile sync failed. Please try again.', 'error', 0);
+    } finally {
+      btnAutoSync.disabled = false;
     }
   }
 

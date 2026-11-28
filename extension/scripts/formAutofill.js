@@ -256,64 +256,7 @@
     const validOptions = allOptions.filter(opt => !isPlaceholderOption(opt));
     const searchOptions = validOptions.length > 0 ? validOptions : allOptions;
 
-    let match = null;
-
-    // Pass 1: Exact match on text or value
-    for (const kw of keywords) {
-      const k = kw.toLowerCase().trim();
-      match = searchOptions.find(opt => {
-        const txt = (opt.textContent || '').trim().toLowerCase();
-        const val = (opt.value || '').trim().toLowerCase();
-        return txt === k || val === k;
-      });
-      if (match) break;
-    }
-
-    // Pass 2: Whole word boundary match (e.g. "no", "yes", "english (us)")
-    if (!match) {
-      for (const kw of keywords) {
-        const k = kw.toLowerCase().trim();
-        const regex = new RegExp(`(^|\\b|\\()${k.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}(\\b|\\)|$)`, 'i');
-        match = searchOptions.find(opt => {
-          const txt = (opt.textContent || '').trim().toLowerCase();
-          const val = (opt.value || '').trim().toLowerCase();
-          return regex.test(txt) || regex.test(val);
-        });
-        if (match) break;
-      }
-    }
-
-    // Pass 3: Starts with match
-    if (!match) {
-      for (const kw of keywords) {
-        const k = kw.toLowerCase().trim();
-        match = searchOptions.find(opt => {
-          const txt = (opt.textContent || '').trim().toLowerCase();
-          const val = (opt.value || '').trim().toLowerCase();
-          return txt.startsWith(k) || val.startsWith(k);
-        });
-        if (match) break;
-      }
-    }
-
-    // Pass 4: Substring match (require kw to have length >= 3 to avoid false positives)
-    if (!match) {
-      for (const kw of keywords) {
-        const k = kw.toLowerCase().trim();
-        if (k.length < 3) continue;
-        match = searchOptions.find(opt => {
-          const txt = (opt.textContent || '').trim().toLowerCase();
-          const val = (opt.value || '').trim().toLowerCase();
-          return txt.includes(k) || val.includes(k);
-        });
-        if (match) break;
-      }
-    }
-
-    // Fallback: If no match found and select is required or unselected, select first valid non-placeholder option
-    if (!match && validOptions.length > 0 && (selectElem.required || isPlaceholderOption(allOptions[selectElem.selectedIndex]))) {
-      match = validOptions[0];
-    }
+    const match = window.CopilotWorkflow.optionMatch(searchOptions, keywords);
 
     if (match) {
       setSelectValueNative(selectElem, match);
@@ -764,8 +707,14 @@
 
   // Native File Attachment via DataTransfer / File API
   // documentType: 'resume' | 'cover_letter' | 'additional'
-  async function attachDocumentFile(fileInput, base64Data, filename, documentType) {
+  async function attachDocumentFile(fileInput, base64Data, filename, documentType, context) {
     if (!fileInput || !base64Data) return false;
+    const accept = (fileInput.accept || '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean);
+    if (/\.docx$/i.test(filename) && accept.length &&
+        !accept.some(value => ['.docx', '*', '*/*', 'application/*', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(value))) {
+      showToast('This upload field requires another file format. Download your Word copy and export it to the requested format.', 'error', 6000);
+      return false;
+    }
     try {
       // For hidden file inputs inside upload tile cards, use the container scroll position
       const tileContainer = fileInput.closest(
@@ -797,12 +746,17 @@
       for (let i = 0; i < byteCharacters.length; i++) {
         byteArray[i] = byteCharacters.charCodeAt(i);
       }
-      const mimeType = filename.endsWith('.docx')
+      const mimeType = filename.toLowerCase().endsWith('.docx')
         ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         : (filename.endsWith('.txt') ? 'text/plain' : 'application/pdf');
       const blob = new Blob([byteArray], { type: mimeType });
       const file = new File([blob], filename, { type: mimeType });
 
+      if (context) {
+        const job = extractJobDetails();
+        const key = window.CopilotWorkflow.jobKey(location.href) + '|' + (job.company || '') + '|' + (job.role || '');
+        if (context.epoch !== (window.__copilotAccountEpoch || 0) || context.jobKey !== key) return false;
+      }
       const dt = new DataTransfer();
       dt.items.add(file);
       fileInput.files = dt.files;
@@ -828,6 +782,18 @@
       console.error('[Copilot File Attachment Error]', err);
       return false;
     }
+  }
+
+  async function attachResumeForCurrentJob(resume) {
+    const modal = typeof getActiveApplicationModal === 'function' ? getActiveApplicationModal() : null;
+    const inputs = window.querySelectorAllDeep('input[type="file"]', modal || document).filter(input =>
+      !input.disabled && !input.closest('#ai-copilot-sidebar, #ai-copilot-dock-tab') &&
+      classifyFileInputSlot(input) === 'resume' &&
+      /resume|\bcv\b|curriculum/i.test([getLabelText(input), input.name, input.id, input.getAttribute('aria-label'), input.getAttribute('data-automation-id')].join(' ')));
+    const input = inputs.find(isElementVisible) || inputs[0];
+    if (!input) return false;
+    return attachDocumentFile(input, resume.resumePdfBase64, resume.resumeFilename, 'resume',
+      { jobKey: resume.jobKey, epoch: window.__copilotAccountEpoch || 0 });
   }
 
   // Legacy wrapper used by existing callsites (always attaches as resume)
@@ -1500,38 +1466,39 @@
   }
 
   async function autofillForm() {
-    if (isAutofilling) {
-      if (Date.now() - (window.__lastAutofillStartTime || 0) > 8000) {
-        console.warn('[Copilot] Resetting stuck autofill lock');
-        isAutofilling = false;
-        window.isAutofilling = false;
-      } else {
-        showToast('Autofill is currently in progress...', 'info');
-        return { success: false, message: 'Already in progress' };
-      }
-    }
+    if (window.__copilotFillPreparing || isAutofilling) return { success: false, message: 'Autofill is already running' };
+    window.__copilotFillPreparing = true;
+    isAutofilling = true;
+    try { return await prepareAndFill(); } finally { window.__copilotFillPreparing = false; isAutofilling = false; }
+  }
+  async function prepareAndFill() {
+    const accountEpoch = window.__copilotAccountEpoch || 0;
+    const currentJob = extractJobDetails();
+    const resumeKey = window.CopilotWorkflow.jobKey(location.href) + '|' + (currentJob.company || '') + '|' + (currentJob.role || '');
     window.__lastAutofillStartTime = Date.now();
 
     // Fast parallel fetch for candidate profile, brain rules, and CV attachment data
-    const [profileRes, brainRes, cvRes] = await Promise.all([
-      (cachedProfile && (cachedProfile.firstName || cachedProfile.email))
-        ? Promise.resolve({ success: true, profile: cachedProfile })
-        : safeMsg({ action: 'GET_PROFILE' }),
-      (cachedBrainRules && cachedBrainRules.length > 0)
-        ? Promise.resolve({ learnedRules: cachedBrainRules })
-        : safeMsg({ action: 'GET_BRAIN' }),
-      safeMsg({ action: 'GET_CV_DATA' }).catch(() => null)
+    const [profileRes, brainRes, cvRes, selectedRes] = await Promise.all([
+      safeMsg({ action: 'GET_PROFILE' }),
+      safeMsg({ action: 'GET_BRAIN' }),
+      safeMsg({ action: 'GET_CV_DATA' }).catch(() => null),
+      safeMsg({ action: 'GET_SELECTED_RESUME', payload: { jobKey: resumeKey } }).catch(() => null)
     ]);
 
+    if (selectedRes && !selectedRes.success) {
+      showToast(selectedRes.error || 'Could not load your selected resume. Retry before filling.', 'error');
+      return { success: false, message: selectedRes.error };
+    }
     if (!profileRes?.success || !profileRes.profile) {
       showToast(profileRes?.error || 'Please connect & sync your profile first!', 'error');
       openSidebar('profile');
       return { success: false, message: profileRes?.error };
     }
 
+    if (!isAutofilling || accountEpoch !== (window.__copilotAccountEpoch || 0)) return { success: false, message: 'Account changed. Start autofill again.' };
     cachedProfile = profileRes.profile;
     cachedBrainRules = brainRes?.learnedRules || [];
-    const cvData = cvRes?.cvData || null;
+    const cvData = selectedRes?.resumeData || (window.__copilotSelectedResume?.jobKey === resumeKey ? window.__copilotSelectedResume : null) || cvRes?.resumeData || cvRes?.cvData || null;
 
     const p = cachedProfile;
     const host = window.location.hostname.toLowerCase();
@@ -1541,10 +1508,10 @@
     await expandAndActivateSections(p);
 
     // Fast check for ATS Create Account / Sign-In registration pages
-    if (document.querySelector('input[type="password"]')) {
-      await detectAndFillCreateAccount(p);
-    }
+    // Account credentials are entered by the user on the employer page.
 
+    const selectedResume = window.__copilotSelectedResume;
+    if (selectedResume && selectedResume.pageKey !== window.CopilotWorkflow.jobKey(location.href)) window.__copilotSelectedResume = null;
     // 1. Gather all candidate fill actions in page reading order
     const fillQueue = [];
 
@@ -1691,13 +1658,7 @@
       ]);
 
       const brainRule = !isCoreProfileField ? cachedBrainRules.find(r => {
-        const domainMatches = r.domain === '*' || host.includes(r.domain);
-        const ruleKey = (r.fieldKey || '').toLowerCase().trim();
-        if (!ruleKey) return false;
-        const keyMatches = ruleKey.length < 4
-          ? matchesExactWord(identifier, ruleKey) || identifier === ruleKey
-          : identifier.includes(ruleKey);
-        return domainMatches && keyMatches;
+        return window.CopilotWorkflow.memoryMatches(r, labelText || identifier, window.location.href);
       }) : null;
 
       if (brainRule && brainRule.value) {
@@ -1866,7 +1827,8 @@
       }
       // Work Authorization (Dropdown / Text / Radio / ARIA Combobox)
       else if (matches(identifier, ['authorized to work', 'legally authorized', 'authorization', 'legal right to work', 'work in the country'])) {
-        const val = p.authorizedToWork !== false ? ['yes', 'authorized', 'yes, i am authorized', 'yes - i am authorized'] : ['no'];
+        if (typeof p.authorizedToWork !== 'boolean') return;
+        const val = p.authorizedToWork ? ['yes', 'authorized', 'yes, i am authorized', 'yes - i am authorized'] : ['no'];
         const isAriaCombobox = input.getAttribute('role') === 'combobox' || input.getAttribute('aria-haspopup') === 'listbox' || input.classList.contains('sapMInputBaseInner');
         if (input.tagName === 'SELECT') {
           fillQueue.push({ element: input, type: 'select', value: val, label: 'Work Authorization' });
@@ -1897,6 +1859,7 @@
       }
       // Visa Sponsorship Dropdowns
       else if (matches(identifier, ['sponsorship', 'require visa', 'require sponsorship'])) {
+        if (typeof p.requireSponsorship !== 'boolean') return;
         const val = p.requireSponsorship ? ['yes'] : ['no', 'not required', 'do not require'];
         if (input.tagName === 'SELECT') {
           fillQueue.push({ element: input, type: 'select', value: val, label: 'Visa Sponsorship' });
@@ -1906,6 +1869,7 @@
       }
       // Previous Employment / Current or Previous Employee (e.g. "I am a CURRENT or PREVIOUS Employee of...")
       else if (matches(identifier, ['current or previous employee', 'current or former employee', 'previously worked', 'former employee', 'have you worked', 'employed by ingersoll', 'employed by gardner', 'previous employee'])) {
+        if (typeof p.formerEmployee !== 'boolean') return;
         const val = p.formerEmployee ? ['yes'] : ['no'];
         const isAriaCombobox = input.getAttribute('role') === 'combobox' || input.getAttribute('aria-haspopup') === 'listbox' || input.classList.contains('sapMInputBaseInner');
         if (input.tagName === 'SELECT') {
@@ -2564,11 +2528,13 @@
 
       // 1. Work authorization
       if (containerText.includes('authorized to work') || containerText.includes('legally authorized') || containerText.includes('legal right to work') || containerText.includes('work in the country')) {
-        const want = p.authorizedToWork !== false ? 'yes' : 'no';
+        if (typeof p.authorizedToWork !== 'boolean') return;
+        const want = p.authorizedToWork ? 'yes' : 'no';
         if (selectMatchingRadio(want, `Work Authorization (${want.toUpperCase()})`)) return;
       }
       // 2. Visa sponsorship
       else if (containerText.includes('sponsorship') || containerText.includes('require visa')) {
+        if (typeof p.requireSponsorship !== 'boolean') return;
         const want = p.requireSponsorship ? 'yes' : 'no';
         if (selectMatchingRadio(want, `Visa Sponsorship (${want.toUpperCase()})`)) return;
       }
@@ -2583,6 +2549,7 @@
         containerText.includes('employed by ingersoll') ||
         containerText.includes('employed by gardner')
       ) {
+        if (typeof p.formerEmployee !== 'boolean') return;
         const want = p.formerEmployee ? 'yes' : 'no';
         if (selectMatchingRadio(want, `Previous Employment (${want.toUpperCase()})`)) return;
       }
@@ -2700,9 +2667,7 @@
         'sms', 'text message', 'mobile notification', 'whatsapp', 'keep me updated', 'communications'
       ].some(k => text.includes(k));
 
-      if (isConsentOrTerms || isSmsOrNotification) {
-        fillQueue.push({ element: cb, type: 'checkbox', label: getCleanFieldLabel(cb) });
-      }
+      if (isConsentOrTerms || isSmsOrNotification) return;
     });
 
     if (fillQueue.length === 0) {
@@ -2736,7 +2701,7 @@
 
     try {
       for (let i = 0; i < fillQueue.length; i++) {
-        if (!isAutofilling) {
+        if (!isAutofilling || accountEpoch !== (window.__copilotAccountEpoch || 0)) {
           showToast('Autofill paused', 'info');
           break;
         }
@@ -2759,6 +2724,7 @@
           }
         }
 
+        if (window.CopilotWorkflow.sensitive(item.label || '') || item.element.type === 'password') continue;
         if (item.type === 'text') {
           await typeTextHumanLike(item.element, item.value);
         } else if (item.type === 'combobox') {
@@ -2846,6 +2812,9 @@
           }
         }
 
+        const element = item.element;
+        const filled = element.type === 'file' ? element.files?.length > 0 : ['radio', 'checkbox'].includes(element.type) ? element.checked : element.getAttribute?.('aria-checked') === 'true' || !!element.value?.trim();
+        if (!filled) continue;
         fieldsFilled++;
 
         // Mark completed with green checkmark
@@ -2894,7 +2863,7 @@
 
       const target = e.target;
       if (!target || !['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
-      if (target.type === 'password' || target.type === 'hidden' || target.type === 'submit') return;
+      if (!e.isTrusted || !isJobPortal() || ['password', 'hidden', 'submit', 'file'].includes(target.type)) return;
 
       // CRITICAL: Ignore any changes originating from the extension's own sidebar or dock tab!
       if (target.closest('#ai-copilot-sidebar') || target.closest('#ai-copilot-dock-tab')) return;
@@ -2918,6 +2887,7 @@
       if (!label || label.length < 2) return;
 
       const normKey = label.toLowerCase();
+      if (window.CopilotWorkflow.sensitive(normKey)) return;
 
       // DO NOT learn long essays or dynamic screening questions into the Brain!
       // AI-generated technical questions, architecture walkthroughs, and coding prompts
@@ -2944,12 +2914,7 @@
         if (digits.length < 10) return;
       }
 
-      // Normalize domain: aggregate subdomains (e.g. onetp.wd1.myworkdayjobs.com -> myworkdayjobs.com)
-      let host = window.location.hostname.toLowerCase();
-      if (host.includes('myworkdayjobs.com')) host = 'myworkdayjobs.com';
-      else if (host.includes('greenhouse.io')) host = 'greenhouse.io';
-      else if (host.includes('lever.co')) host = 'lever.co';
-      else if (host.includes('ashbyhq.com')) host = 'ashbyhq.com';
+      const host = window.CopilotWorkflow.memoryDomain(label, window.location.href);
 
       // Avoid creating duplicate rules for standard profile values that already match base profile
       if (cachedProfile) {
@@ -2965,7 +2930,7 @@
         }
       }
 
-      console.log(`[Copilot Brain] Learning custom rule: "${label}" -> "${val.slice(0, 30)}" (${host})`);
+
       safeMsg({
         action: 'SAVE_BRAIN_RULE',
         payload: {
@@ -2989,7 +2954,7 @@
     ).filter(el => isElementVisible(el));
 
     let stepNum = 1;
-    let totalSteps = allSteps.length > 1 ? allSteps.length : 4;
+    let totalSteps = allSteps.length > 1 ? allSteps.length : 1;
     let stepName = '';
 
     if (activeStepEl) {
@@ -3154,7 +3119,7 @@
     if (!nextBtn) return;
 
     if (stepInfo.isSubmitted) {
-      nextBtn.className = 'ai-next-page-btn submit-mode';
+      nextBtn.className = 'copilot-outline submit-mode';
       if (nextLabel) nextLabel.textContent = 'Application Submitted';
       if (nextIcon) nextIcon.textContent = '✓';
       nextBtn.disabled = true;
@@ -3164,18 +3129,18 @@
     nextBtn.disabled = false;
 
     if (stepInfo.isFinalStep) {
-      nextBtn.className = 'ai-next-page-btn submit-mode';
-      if (nextLabel) nextLabel.textContent = 'Submit Application';
-      if (nextIcon) nextIcon.textContent = '🚀';
-      nextBtn.title = 'Submit your application automatically';
+      nextBtn.className = 'copilot-outline submit-mode';
+      if (nextLabel) nextLabel.textContent = 'Review on application page';
+      if (nextIcon) nextIcon.textContent = '↗';
+      nextBtn.title = 'Review the application before submitting on the employer page';
     } else {
-      const isSaveAction = (stepInfo.onPageActionText || '').toLowerCase().includes('save') || true;
+      const isSaveAction = (stepInfo.onPageActionText || '').toLowerCase().includes('save');
       const label = isSaveAction ? 'Save and Continue' : 'Next Page';
 
       if (pct === 100 && total > 0) {
-        nextBtn.className = 'ai-next-page-btn ready-continue';
+        nextBtn.className = 'copilot-outline ready-continue';
       } else {
-        nextBtn.className = 'ai-next-page-btn';
+        nextBtn.className = 'copilot-outline';
       }
 
       if (nextLabel) nextLabel.textContent = label;
@@ -3274,7 +3239,7 @@
         }
 
         inputs.forEach(inp => {
-          const label = getCleanFieldLabel(inp);
+          const label = getCleanFieldLabel(inp, true);
           if (label && label.length >= 2 && !detected.some(d => d.label === label)) {
             let isFilled = false;
             if (inp.type === 'radio') {
@@ -3335,7 +3300,7 @@
           } else if (pct === 100 && total > 0) {
             statusTitle.textContent = `Step ${stepInfo.stepNum} Complete ✓`;
           } else if (filledCount > 0) {
-            statusTitle.textContent = 'Autofilling ...';
+            statusTitle.textContent = `${filledCount} filled · ${total - filledCount} need your input`;
           } else {
             statusTitle.textContent = `Ready to Autofill Step ${stepInfo.stepNum}`;
           }
@@ -3376,7 +3341,7 @@
           <div style="text-align: center; padding: 24px 12px;">
             <div style="font-size: 28px; margin-bottom: 8px;">🎉</div>
             <div style="font-size: 13.5px; font-weight: 700; color: #10b981; margin-bottom: 4px;">Application Submitted!</div>
-            <div style="font-size: 11.5px; color: #94a3b8;">Status logged to your AI Job Finder dashboard.</div>
+            <div style="font-size: 11.5px; color: #94a3b8;">The employer page shows a submission confirmation.</div>
           </div>
         `;
         return;
@@ -3386,8 +3351,8 @@
         container.innerHTML = `
           <div style="text-align: center; padding: 20px 12px;">
             <div style="font-size: 20px; margin-bottom: 6px;">📋</div>
-            <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 4px;">All Details Verified</div>
-            <div style="font-size: 11.5px; color: #94a3b8;">Click "Submit Application" below to complete your submission.</div>
+            <div style="font-size: 13px; font-weight: 700; color: #38bdf8; margin-bottom: 4px;">Ready for your review</div>
+            <div style="font-size: 11.5px; color: #94a3b8;">Review the application and submit using the employer’s button.</div>
           </div>
         `;
         return;
@@ -3456,132 +3421,35 @@
     const nextBtn = document.getElementById('ai-btn-next-page');
     const nextLabel = document.getElementById('ai-btn-next-label');
 
-    // 2. Final Step: Submit Application Flow (Submits on its own!)
-    if (stepInfo.isFinalStep) {
-      if (nextBtn) {
-        nextBtn.disabled = true;
-        if (nextLabel) nextLabel.textContent = 'Completing final review...';
-      }
-
-      // 1. Ensure all fields on the final step (signatures, dates, terms, checkboxes) are filled!
-      showToast('✍️ Completing disclosures & electronic signature...', 'info', 2000);
-      await autofillForm();
-      await sleep(350);
-
-      if (nextLabel) nextLabel.textContent = 'Submitting Application...';
-      showToast('🚀 Submitting application...', 'info', 3000);
-
-      // Find the on-page submit button
-      const submitBtnSelectors = [
-        '#btnSubmitApplication',
-        'button[data-automation-id="bottom-navigation-next-button"]',
-        'button[data-automation-id="submit-button"]',
-        'button[type="submit"]',
-        'input[type="submit"]'
-      ];
-      const pageSubmitBtn = window.querySelectorAllDeep(submitBtnSelectors.join(','))
-        .find(b => !b.closest('#ai-copilot-sidebar') && !b.closest('#ai-copilot-dock-tab') && isElementVisible(b));
-
-      if (pageSubmitBtn) {
-        try { pageSubmitBtn.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
-        pageSubmitBtn.classList.add('ai-field-typing-focus');
-        await sleep(350);
-        pageSubmitBtn.classList.remove('ai-field-typing-focus');
-        pageSubmitBtn.click();
-
-        showToast('🎉 Application submitted successfully!', 'success', 6000);
-
-        try {
-          const job = extractJobDetails();
-          safeMsg({
-            action: 'LOG_JOB',
-            payload: {
-              company: job.company || 'Enterprise ATS',
-              role: job.role || 'Full Stack Engineer',
-              url: window.location.href,
-              status: 'Applied',
-              notes: 'Submitted via 1-Click AI Copilot'
-            }
-          });
-        } catch (_) { }
-
-        setTimeout(() => {
-          refreshAuditList(true);
-          const statusTitle = document.getElementById('ai-status-text');
-          if (statusTitle) statusTitle.textContent = 'Application Submitted ✓';
-          if (nextBtn) {
-            nextBtn.className = 'ai-next-page-btn submit-mode';
-            nextBtn.disabled = true;
-            if (nextLabel) nextLabel.textContent = 'Application Submitted';
-          }
-        }, 1200);
-      } else {
-        showToast('Could not locate the on-page Submit button', 'error');
-        if (nextBtn) nextBtn.disabled = false;
-      }
+    if (stepInfo.isFinalStep || window.CopilotWorkflow.isSubmit(stepInfo.pageActionBtn)) {
+      showToast('Ready for your review. Submit using the employer’s application button.', 'info');
+      stepInfo.pageActionBtn?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
       return;
     }
 
-    // 3. Intermediate Step: Save and Continue -> Advance to Next Page & Automatically Fill Details!
-    const initialStepNum = stepInfo.stepNum;
-
-    if (nextBtn) {
-      nextBtn.disabled = true;
-      if (nextLabel) nextLabel.textContent = 'Saving & Loading Next Page...';
+    const button = stepInfo.pageActionBtn;
+    if (!button || button.disabled || window.CopilotWorkflow.isSubmit(button)) {
+      showToast('Use the application page to continue when you are ready.', 'info'); return;
     }
-
-    // Find visible on-page Continue / Save and Continue button for current active step
-    const candidateNextButtons = window.querySelectorAllDeep(
-      `#btnStep${initialStepNum}Next, button[data-automation-id="bottom-navigation-next-button"], button[data-automation-id="page-navigation-next-button"], button[data-automation-id="next-button"], button[type="submit"], .btn-next`
-    ).filter(b => !b.closest('#ai-copilot-sidebar') && !b.closest('#ai-copilot-dock-tab') && isElementVisible(b));
-
-    const onPageNextBtn = document.getElementById(`btnStep${initialStepNum}Next`) || candidateNextButtons[0] || stepInfo.pageActionBtn;
-
-    if (!onPageNextBtn) {
-      showToast('Could not find on-page Continue button', 'error');
-      if (nextBtn) nextBtn.disabled = false;
-      return;
-    }
-
-    // Scroll to and click on-page Next / Continue button
-    try { onPageNextBtn.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
-    onPageNextBtn.classList.add('ai-field-typing-focus');
-    await sleep(250);
-    onPageNextBtn.classList.remove('ai-field-typing-focus');
-    onPageNextBtn.click();
-
-    showToast('Saving current details & loading next page...', 'info', 2000);
-
-    // Wait for the new page / step to render in the DOM
-    let stepChanged = false;
-    for (let attempt = 0; attempt < 15; attempt++) {
-      await sleep(180);
-      const newStep = detectApplicationStep();
-      if (newStep.stepNum !== initialStepNum || newStep.isFinalStep) {
-        stepChanged = true;
-        break;
-      }
-    }
-
-    if (!stepChanged) {
-      await sleep(350);
-    }
-
-    // Read the newly opened page
-    refreshAuditList(true);
-    checkAndDisplayErrors(true);
-
-    const updatedStep = detectApplicationStep();
-    showToast(`📑 ${updatedStep.stepName} • Reading page & autofilling...`, 'info', 3000);
-
-    await sleep(400);
-
-    // Automatically start filling the next details after reading the page!
+    const scope = getActiveApplicationModal?.() || button.closest('form') || document;
+    const missing = window.querySelectorAllDeep('input, select, textarea', scope).find(el => !el.closest('#ai-copilot-sidebar') && isElementVisible(el) && !el.disabled && el.required && !el.checkValidity());
+    if (missing) { missing.reportValidity?.(); missing.focus?.(); showToast('Complete the required fields before continuing.', 'info'); return; }
+    const fingerprint = () => window.querySelectorAllDeep('input, select, textarea', scope).filter(el => !el.closest('#ai-copilot-sidebar')).map(el => el.name + ':' + el.id).join('|');
+    const before = fingerprint();
+    if (nextBtn) nextBtn.disabled = true;
     try {
-      await autofillForm();
+      button.click();
+      let changed = false;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        await sleep(150);
+        if (!button.isConnected || !isElementVisible(button) || fingerprint() !== before || detectApplicationStep().stepNum !== stepInfo.stepNum) { changed = true; break; }
+        if (detectPageErrors().length) break;
+      }
+      if (changed) await autofillForm();
+      else showToast('Check the application page for validation messages before continuing.', 'info');
     } finally {
       if (nextBtn) nextBtn.disabled = false;
-      refreshAuditList(true);
+      refreshAuditList(true); checkAndDisplayErrors(true);
     }
   }
 
@@ -3599,6 +3467,7 @@
   window.clickCheckboxHumanLike = clickCheckboxHumanLike;
   window.uncheckCheckboxHumanLike = uncheckCheckboxHumanLike;
   window.attachDocumentFile = attachDocumentFile;
+  window.attachResumeForCurrentJob = attachResumeForCurrentJob;
   window.attachResumeFile = attachResumeFile;
   window.classifyFileInputSlot = classifyFileInputSlot;
   window.buildCoverLetterText = buildCoverLetterText;

@@ -9,6 +9,12 @@
 
   // ── 1. Chrome Runtime Message Listener ──────────────────────────────────────
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'CAPTURE_CURRENT_JOB') {
+      window.__ai_copilot_force_enabled = true;
+      injectSidebar(); openSidebar('autofill');
+      document.getElementById('copilot-capture')?.click();
+      sendResponse({ success: true }); return true;
+    }
     if (request.action === 'DO_AUTOFILL') {
       if (typeof autofillForm === 'function') {
         autofillForm().then(res => sendResponse(res));
@@ -18,11 +24,14 @@
       return true;
     }
     if (request.action === 'OPEN_SIDEBAR') {
-      window.__ai_copilot_force_enabled = true;
-      if (typeof injectSidebar === 'function') injectSidebar();
-      if (typeof openSidebar === 'function') openSidebar(request.tab || 'autofill');
-      sendResponse({ success: true });
-      return true;
+      if (window !== window.top) return;
+      try {
+        openSidebar(request.tab || 'autofill');
+        sendResponse({ opened: document.getElementById('ai-copilot-sidebar')?.classList.contains('open') === true });
+      } catch {
+        sendResponse({ opened: false });
+      }
+      return;
     }
     if (request.action === 'EXTRACT_JOB_INFO') {
       if (typeof extractJobDetails === 'function') {
@@ -224,3 +233,11 @@
   window.AiCopilot = window.AiCopilot || {};
   window.AiCopilot.scheduleAudit = scheduleAudit;
 })();
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || (!changes.ai_job_token && !changes.ai_job_api_base)) return;
+  window.__copilotAccountEpoch = (window.__copilotAccountEpoch || 0) + 1;
+  window.isAutofilling = false;
+  window.cachedProfile = null; window.cachedBrainRules = []; window.__copilotSelectedResume = null;
+  window.dispatchEvent(new CustomEvent('copilot-account-changed', { detail: { signedIn: Boolean(changes.ai_job_token?.newValue) } }));
+});

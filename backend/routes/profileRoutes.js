@@ -26,7 +26,7 @@ async function getProfile(userId, includePdf = false) {
 router.get('/', requireAuth, async (req, res) => {
   try {
     const profile = await getProfile(req.user.id, true);
-    const user = await User.findById(req.user.id).select('email gmailAppPassword controls');
+    const user = await User.findById(req.user.id).select('email gmailAppPassword controls gmailReadIssue gmailReadIssueClient');
 
     // Auto-detect portfolio from existing resumePdf annotations or resumeText if not yet set
     if (!profile.portfolio) {
@@ -65,7 +65,9 @@ router.get('/', requireAuth, async (req, res) => {
 
     const responseData = {
       ...profileObj,
+      resumeFilename: profile.resumeDocxFilename || profile.resumeFilename,
       enableAutoFollowUp: require('../utils/safetyControls').controlsFor(user).autoFollowUp,
+      gmailReadIssue: require('../utils/gmailReadAccess').currentIssue(user),
       emailUser: user ? user.email : '',
       hasGmailAppPassword: Boolean(user && user.gmailAppPassword)
     };
@@ -117,7 +119,7 @@ const updateProfileHandler = async (req, res) => {
 
     const profileObj = profile.toObject();
     delete profileObj.resumePdf;
-    res.json({ ...profileObj, emailUser: user.email, hasGmailAppPassword: Boolean(user.gmailAppPassword) });
+    res.json({ ...profileObj, resumeFilename: profile.resumeDocxFilename || profile.resumeFilename, gmailReadIssue: require('../utils/gmailReadAccess').currentIssue(user), emailUser: user.email, hasGmailAppPassword: Boolean(user.gmailAppPassword) });
   } catch (err) {
     console.error('Profile Update Error:', err);
     res.status(500).json({ error: 'Failed to update profile' });
@@ -131,6 +133,7 @@ router.post('/resume', requireAuth, upload.single('resume'), async (req, res) =>
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
 
+    if (/\.docx$/i.test(req.file.originalname)) return await require('../utils/resumeSource').uploadWordSource(req, res);
     const dataBuffer = req.file.buffer;
     const data = await pdfParse(dataBuffer);
 
@@ -278,7 +281,7 @@ ${data.text.substring(0, 5000)}${linksContext}
 
     res.json({ success: true, profile: profileObj });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to upload and parse resume' });
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to upload and parse resume' });
   }
 });
 
@@ -299,12 +302,15 @@ router.get('/resume-pdf', async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const profile = await Profile.findOne({ userId });
-    if (!profile || !profile.resumePdf) {
-      return res.status(404).send('No resume uploaded.');
-    }
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${(profile.resumeFilename || 'resume.pdf').replace(/[\r\n"\\]/g, '_')}"`);
-    res.send(profile.resumePdf);
+    const source = profile?.resumeDocxFilename
+      ? await Profile.findOne({ userId }).select('+resumeDocx') : profile;
+    const wordSource = require('../utils/docxResume').fromProfile(source);
+    const content = wordSource?.buffer || profile?.resumePdf;
+    if (!content) return res.status(404).send('No resume uploaded.');
+    const file = await require('../utils/resumeAttachment').resumeAttachment(content, wordSource?.filename || profile.resumeFilename);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Content-Disposition', (file.contentType === 'application/pdf' ? 'inline' : 'attachment') + '; filename="' + file.filename + '"');
+    res.send(file.content);
   } catch (err) {
     res.status(500).send('Failed to fetch resume.');
   }
